@@ -23,7 +23,7 @@ You need a certificate and a profile issued by Apple. Only sign apps you have th
 
 ## Get a build
 
-Build it on your PC with `xtool dev build --ipa`, as described in [docs/BUILDING.md](docs/BUILDING.md), or download one.
+Build it on your PC with `Scripts/xtool-build.sh`, as described in [docs/BUILDING.md](docs/BUILDING.md), or download one.
 
 Open the [Actions tab](../../actions/workflows/build.yml), choose the latest successful run, and download an artifact. The same page explains signing secrets and what each artifact is for.
 
@@ -34,7 +34,7 @@ Open the [Actions tab](../../actions/workflows/build.yml), choose the latest suc
 | `App/` | The SwiftUI app, one folder per screen |
 | `RaySignKit/` | Signing, archives, certificates, profiles, sources, updates, library |
 | `AppTests/`, `AppUITests/`, `RaySignKit/Tests/` | Tests |
-| `Scripts/` | Test certificates and the signed build, both run by GitHub Actions |
+| `Scripts/` | The xtool setup and build, and the test certificates and signed build that GitHub Actions uses |
 | `Package.swift`, `xtool.yml` | Project definition for xtool |
 | `project.yml` | Project definition for Xcode, used by GitHub Actions through XcodeGen |
 

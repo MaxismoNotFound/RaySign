@@ -11,14 +11,14 @@ You don't need a Mac. There are two ways to build, and they work side by side:
 
 ### Set it up once
 
-1. Download **Xcode 27.1** from [Apple's download page](https://developer.apple.com/download/all/?q=Xcode). You need an Apple Account; a free one is enough. xtool takes the iOS SDK from this file. You don't need to open it.
+1. Download **Xcode 27.3** (the `.xip` file) from [Apple's download page](https://developer.apple.com/download/all/?q=Xcode). You need an Apple Account; a free one is enough. xtool takes the iOS SDK from this file. You don't need to open it.
 2. In PowerShell, create a separate Ubuntu for RaySign:
 
    ```powershell
    wsl --install Ubuntu-24.04 --name RaySign --no-launch
    ```
 
-   Check with `wsl --list --verbose` that it shows version 2. If not, run `wsl --set-version RaySign 2`. The SDK needs about 30 GB of free space.
+   Check with `wsl --list --verbose` that it shows version 2. If not, run `wsl --set-version RaySign 2`. Swift, xtool and the SDK take up about 10 GB.
 3. In the repository folder, install Swift and xtool. The script checks both downloads.
 
    ```powershell
@@ -28,7 +28,7 @@ You don't need a Mac. There are two ways to build, and they work side by side:
 4. Give xtool the Xcode file. Replace the path with your own; `C:\` is `/mnt/c/` here.
 
    ```powershell
-   wsl -d RaySign -u root -- xtool sdk install --slim /mnt/c/Users/you/Downloads/Xcode_27.1.xip
+   wsl -d RaySign -u root -- xtool sdk install --slim /mnt/c/Users/you/Downloads/Xcode_27.3.xip
    ```
 
 You can delete the Xcode file afterwards.
@@ -36,10 +36,12 @@ You can delete the Xcode file afterwards.
 ### Build
 
 ```powershell
-wsl -d RaySign -u root -- xtool dev build --ipa
+wsl -d RaySign -u root -- bash Scripts/xtool-build.sh
 ```
 
-The result is `xtool/RaySign.ipa`, unsigned. Add `--configuration release` for the faster version. This build has only the light app icon, because xtool can't compile asset catalogs.
+The result is `xtool/RaySign-release.ipa`, unsigned. Add `debug` at the end for a version with debugging information. The first build takes longer than later ones, and later ones reuse unchanged parts. Use the script instead of running `xtool dev build` yourself: it works on a copy on the faster Linux disk, and it corrects an [xtool 1.x bug](https://github.com/xtool-org/xtool/issues/351) that makes iOS show the app without Liquid Glass.
+
+This build has only the light app icon, because xtool can't compile asset catalogs.
 
 xtool can also sign and install the app over USB with your Apple Account. See [its documentation](https://xtool.sh/tutorials/xtool/).
 

@@ -21,3 +21,9 @@ Thumbs.db
 # Written by xtool
 xtool/
 .sourcekit-lsp/
+
+# Apple software for xtool; must never be published
+*.xip
+*.xtoolsdk/
+/.bsp/
+/Package.resolved

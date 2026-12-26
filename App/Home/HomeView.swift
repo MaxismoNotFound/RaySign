@@ -39,6 +39,7 @@ private struct CertificateHero: View {
                     dial(record.summary)
                 }
                 .buttonStyle(.plain)
+                .navigationLinkIndicatorVisibility(.hidden)
             } else {
                 RayDial(value: 0) {
                     VStack(spacing: Space.tiny) {
@@ -53,14 +54,15 @@ private struct CertificateHero: View {
                 Button { model.tab = .settings } label: {
                     Label("Set up certificates", systemImage: "person.badge.key").frame(maxWidth: .infinity)
                 }
-                .primaryActionStyle()
             } else {
                 Button { model.tab = .sign } label: {
                     Label("Sign an app", systemImage: "signature").frame(maxWidth: .infinity)
                 }
-                .primaryActionStyle()
             }
         }
+        // Part of the content, so not glass. A list would otherwise tint the icon like the button.
+        .buttonStyle(.borderedProminent)
+        .labelStyle(.titleAndIcon)
         .controlSize(.large)
         .frame(maxWidth: 460)
         .frame(maxWidth: .infinity)

@@ -14,15 +14,15 @@
 #include <string>
 #include <vector>
 
-#include <openssl/bn.h>
-#include <openssl/cms.h>
-#include <openssl/ec.h>
-#include <openssl/err.h>
-#include <openssl/pem.h>
-#include <openssl/pkcs12.h>
-#include <openssl/provider.h>
-#include <openssl/x509.h>
-#include <openssl/x509v3.h>
+#include <OpenSSL/bn.h>
+#include <OpenSSL/cms.h>
+#include <OpenSSL/ec.h>
+#include <OpenSSL/err.h>
+#include <OpenSSL/pem.h>
+#include <OpenSSL/pkcs12.h>
+#include <OpenSSL/provider.h>
+#include <OpenSSL/x509.h>
+#include <OpenSSL/x509v3.h>
 
 namespace {
 
