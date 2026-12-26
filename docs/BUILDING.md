@@ -1,10 +1,51 @@
 # Building RaySign from Windows
 
-You need Git and a GitHub account. You don't need a Mac or Xcode: GitHub Actions builds the app on a Mac in the cloud. This is free for public repositories. Private repositories use up included minutes faster on Mac machines.
+You don't need a Mac. There are two ways to build, and they work side by side:
+
+- **On your PC with xtool.** Fast, and doesn't need GitHub. It can't run the tests, because they need macOS and the iOS Simulator.
+- **On GitHub Actions.** Runs every test on a Mac in the cloud. This is free for public repositories. Private repositories use up included minutes faster on Mac machines.
+
+## Build on your PC
+
+[xtool](https://xtool.sh) builds iOS apps on Linux, which Windows runs through WSL.
+
+### Set it up once
+
+1. Download **Xcode 27.1** from [Apple's download page](https://developer.apple.com/download/all/?q=Xcode). You need an Apple Account; a free one is enough. xtool takes the iOS SDK from this file. You don't need to open it.
+2. In PowerShell, create a separate Ubuntu for RaySign:
+
+   ```powershell
+   wsl --install Ubuntu-24.04 --name RaySign --no-launch
+   ```
+
+   Check with `wsl --list --verbose` that it shows version 2. If not, run `wsl --set-version RaySign 2`. The SDK needs about 30 GB of free space.
+3. In the repository folder, install Swift and xtool. The script checks both downloads.
+
+   ```powershell
+   wsl -d RaySign -u root -- bash Scripts/setup-xtool.sh
+   ```
+
+4. Give xtool the Xcode file. Replace the path with your own; `C:\` is `/mnt/c/` here.
+
+   ```powershell
+   wsl -d RaySign -u root -- xtool sdk install --slim /mnt/c/Users/you/Downloads/Xcode_27.1.xip
+   ```
+
+You can delete the Xcode file afterwards.
+
+### Build
+
+```powershell
+wsl -d RaySign -u root -- xtool dev build --ipa
+```
+
+The result is `xtool/RaySign.ipa`, unsigned. Add `--configuration release` for the faster version. This build has only the light app icon, because xtool can't compile asset catalogs.
+
+xtool can also sign and install the app over USB with your Apple Account. See [its documentation](https://xtool.sh/tutorials/xtool/).
 
 ## Make a change
 
-Edit any file in your usual editor, then commit and push to `main`. A push that changes code starts a build. Project settings are in `project.yml`, and package dependencies are in `RaySignKit/Package.swift`.
+Edit any file in your usual editor, then commit and push to `main`. A push that changes code starts a build on GitHub. Project settings are in `project.yml` for Xcode and `xtool.yml` for xtool, and package dependencies are in `RaySignKit/Package.swift`.
 
 To start a build by hand:
 

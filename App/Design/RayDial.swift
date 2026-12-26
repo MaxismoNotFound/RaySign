@@ -4,7 +4,7 @@ import SwiftUI
 /// certificate's life is left, and fills with the measured progress while signing.
 struct RayDial<Center: View>: View {
     let value: Double
-    var tint: Color = .accentColor
+    var tint: Color = .ray
     @ViewBuilder let center: Center
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,8 +31,8 @@ private struct Rays: View, Animatable {
 
     var body: some View {
         Canvas { context, size in
-            let origin = CGPoint(x: size.width / 2, y: size.height * 0.80)
-            let outer = min(size.width / 2, size.height * 0.80) - 2
+            let origin = CGPoint(x: size.width / 2, y: size.height * 0.78)
+            let outer = min(size.width / 2, size.height * 0.78) - 2
             let width = max(2, outer * 0.022)
             for index in 0..<Self.count {
                 let position = Double(index) / Double(Self.count - 1)

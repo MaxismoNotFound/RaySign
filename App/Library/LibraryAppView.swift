@@ -100,7 +100,10 @@ struct SigningRecordView: View {
                     LabeledContent("Name", value: signed.metadata.name)
                     LabeledContent("Version", value: signed.metadata.versionText)
                     Fact("Bundle identifier", signed.metadata.bundleIdentifier)
-                    if model.library.signedIPA(for: record) != nil { ExportButton(record: record) } else {
+                    if model.library.signedIPA(for: record) != nil {
+                        InstallButton(record: record)
+                        ExportButton(record: record)
+                    } else {
                         Text("The signed IPA was deleted.").foregroundStyle(.secondary)
                     }
                 }

@@ -26,6 +26,8 @@ Feather wraps Zsign in a Swift package, stores its data in Core Data and parses 
 - Every bundle in an app gets the same entitlements.
 - The result isn't verified after signing.
 
+Feather installs apps by running a small web server on the device and asking iOS to download from it. iOS accepts only a secure address with a trusted certificate, and Feather used a public certificate from backloop.dev. That service [ended in September 2026](https://backloop.dev/), because a public certificate with a published key has to be revoked. RaySign uses the same iOS installer with a certificate of its own. Feather's other method needs a pairing file from a computer and a VPN app, so RaySign doesn't use it.
+
 ### Quill
 
 Quill adds patches that let each app extension use its own profile. RaySign supports this as well, with its own implementation.
@@ -48,7 +50,7 @@ Zsign never sees a file that RaySign's own strict parser hasn't accepted first.
 
 ## Limitations
 
-- **Installing:** iOS doesn't let an app install an IPA. RaySign exports the file.
+- **Installing:** only iOS can install an app. RaySign offers it the signed IPA and can't see the result. See [Installing signed apps](INSTALLING.md).
 - **Installed apps:** iOS doesn't let an app list other apps. Updates are found by comparing RaySign's library with the sources.
 - **Device identifier:** an app can't read the device's UDID, so RaySign can't tell whether a profile includes this device.
 - **App Store apps:** they are encrypted with FairPlay. RaySign detects this and refuses to sign them.

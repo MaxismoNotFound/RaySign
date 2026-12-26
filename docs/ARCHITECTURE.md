@@ -14,6 +14,7 @@ RaySign has two parts. `RaySignKit` is a Swift package with all the logic and no
 | Certificates, profiles | `RaySignKit/…/Certificates`, `Provisioning` |
 | Sources, networking | `RaySignKit/…/Sources` |
 | Update detection | `RaySignKit/…/Updates` |
+| Installing signed apps | `RaySignKit/…/Install`, `App/Install` |
 | Library, persistence, Keychain | `RaySignKit/…/Library`, `Persistence`, `Security` |
 | Signing core in C and C++ | `RaySignKit/Sources/CSigner`, `CMinizip` |
 
@@ -33,7 +34,7 @@ If any step fails or is cancelled, the temporary folder is deleted and no output
 
 ## Decisions
 
-**A project file that Windows can edit.** Xcode projects are hard to maintain without Xcode. `project.yml` is short text, and XcodeGen creates the project on the build machine.
+**Two short project files.** `Package.swift` and `xtool.yml` let xtool build the app on Windows. `project.yml` lets XcodeGen create the Xcode project that the tests and signed builds need. Both share `App/Info.plist`. xtool can't compile asset catalogs, so the accent color is defined in code.
 
 **JSON files instead of a database.** The library holds at most a few thousand small records. Each file has a version number and is written atomically. A file that can't be read is renamed and reported, never overwritten.
 
@@ -42,6 +43,8 @@ If any step fails or is cancelled, the temporary folder is deleted and no output
 **Sources are untrusted.** Only secure addresses are accepted, also after redirects. Sizes are limited, text is cleaned, and broken entries are reported. A downloaded app must have the bundle identifier that the source listed. A link can suggest a source, but the user has to add it.
 
 **Archives and binaries are untrusted.** `ZipReader` rejects paths that leave the folder, symbolic links, duplicates, encryption and archive bombs. `MachOFile` checks every offset before the C++ core reads the file. Tests feed both with damaged files.
+
+**Each device has its own install certificate.** RaySign creates a small authority and one certificate for `localhost`, then destroys the authority's key. Trusting it can't affect any other address, and no shared key ships in the app. The server accepts connections only from the device itself, under a random path.
 
 **Networking is separate from signing.** Code in `Sources` never touches a certificate, and code in `Signing` never uses the network. The one exception to local processing is the revocation check, which runs only on request.
 

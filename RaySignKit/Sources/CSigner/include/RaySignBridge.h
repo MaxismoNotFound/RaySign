@@ -58,6 +58,14 @@ typedef struct {
 rs_status rs_certificate_read(const uint8_t *der, size_t length, rs_certificate_info *out);
 void rs_certificate_info_free(rs_certificate_info *info);
 
+// MARK: Local server identity
+
+/// Creates a certificate for `host` and the authority that issued it. The authority's private key is
+/// destroyed before this returns, so it can never issue anything else.
+/// `p12` receives the server's key and certificate, `authority_der` the certificate to trust.
+rs_status rs_local_identity_create(const char *host, int days, const char *password,
+                                   rs_buffer *p12, rs_buffer *authority_der);
+
 // MARK: CMS
 
 /// Verifies the signature of a CMS message. Pass `detached` for detached content, or NULL.

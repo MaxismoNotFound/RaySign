@@ -40,6 +40,15 @@ extension View {
     }
 }
 
+extension Color {
+    /// In code instead of the asset catalog, because xtool can't compile asset catalogs.
+    static let ray = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 1, green: 0x8A / 255, blue: 0x3D / 255, alpha: 1)
+            : UIColor(red: 0xC8 / 255, green: 0x4B / 255, blue: 0, alpha: 1)
+    })
+}
+
 enum Space {
     static let tiny: CGFloat = 4
     static let small: CGFloat = 8

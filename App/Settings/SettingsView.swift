@@ -26,6 +26,11 @@ struct SettingsView: View {
                 } header: { Text("Security") } footer: {
                     Text("Certificates and passwords are kept in the Keychain on this device only. They are never uploaded, synced or included in backups.")
                 }
+                Section {
+                    NavigationLink { TrustView().navigationTitle("Installing apps").navigationBarTitleDisplayMode(.inline) } label: {
+                        Label("Installing apps", systemImage: "square.and.arrow.down")
+                    }
+                }
                 Section("Appearance") {
                     Picker("Appearance", selection: $appearance) { ForEach(Appearance.allCases) { Text($0.title) } }.pickerStyle(.segmented)
                 }

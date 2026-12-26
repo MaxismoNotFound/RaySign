@@ -51,6 +51,12 @@ final class ScreenTests: XCTestCase {
         capture("sign-result")
         XCTAssertTrue(app.buttons["export-ipa"].exists)
 
+        // The simulator trusts nothing here, so installing has to begin with the setup.
+        app.buttons["install-app"].tap()
+        XCTAssertTrue(app.buttons["Get the profile"].waitForExistence(timeout: 10))
+        capture("install-setup")
+        app.buttons["Close"].tap()
+
         app.tabBars.buttons["Home"].tap()
         XCTAssertTrue(app.staticTexts["Ray Sample"].firstMatch.waitForExistence(timeout: 5))
         capture("home-after-signing")

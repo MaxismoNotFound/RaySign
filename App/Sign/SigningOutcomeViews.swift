@@ -64,17 +64,14 @@ struct SigningResultView: View {
                     .frame(maxWidth: 340).frame(maxWidth: .infinity)
                 }
                 .listRowBackground(Color.clear)
+                Section { ExportButton(record: record) }
                 SignedAppFacts(app: app)
-                Section {
-                    Text("iOS doesn't let apps install an IPA directly. Export it, then install it with a tool such as Apple Configurator, a device management service or a sideloading app.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
             }
         }
         .floatingBar {
             HStack(spacing: Space.medium) {
                 Button("Done") { model.signing.reset() }.secondaryActionStyle()
-                ExportButton(record: record).primaryActionStyle()
+                InstallButton(record: record, fillsWidth: true).primaryActionStyle()
             }
             .controlSize(.large)
         }
@@ -130,7 +127,7 @@ struct ExportButton: View {
     var body: some View {
         if let app = record.signedApp, let url = model.library.signedIPA(for: record) {
             ShareLink(item: ExportedIPA(url: url, name: app.metadata.exportName), preview: SharePreview(app.metadata.name)) {
-                Label("Export IPA", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
+                Label("Export IPA", systemImage: "square.and.arrow.up")
             }
             .accessibilityIdentifier("export-ipa")
         }

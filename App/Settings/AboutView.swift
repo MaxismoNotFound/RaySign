@@ -20,7 +20,8 @@ struct AboutView: View {
             .listRowBackground(Color.clear)
             Section("How it works") {
                 Text("Apps are signed on this device. The original IPA is never changed, and a signed IPA is saved only after every signature in it was verified.")
-                Text("iOS doesn't let apps install IPAs directly or see which apps are installed, and App Store downloads are encrypted, so they can't be re-signed.")
+                Text("Signed apps are installed by iOS itself, which fetches them from RaySign on this device. Nothing is sent to a server.")
+                Text("iOS doesn't let apps see which apps are installed, and App Store downloads are encrypted, so they can't be re-signed.")
             }
             Section("Licenses") {
                 ForEach(License.all) { license in

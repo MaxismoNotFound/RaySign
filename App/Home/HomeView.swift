@@ -69,7 +69,7 @@ private struct CertificateHero: View {
 
     private func dial(_ summary: CertificateSummary) -> some View {
         let status = summary.status()
-        return RayDial(value: shown, tint: status == .valid ? .accentColor : status.color) {
+        return RayDial(value: shown, tint: status == .valid ? .ray : status.color) {
             VStack(spacing: 2) {
                 if status == .valid || status == .expiringSoon {
                     Text(daysLeft(summary), format: .number).font(.system(.largeTitle, design: .rounded).weight(.bold)).monospacedDigit()

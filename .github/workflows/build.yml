@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["App/**", "AppTests/**", "AppUITests/**", "RaySignKit/**", "Scripts/**", "project.yml", ".github/workflows/build.yml"]
+    paths: ["App/**", "AppTests/**", "AppUITests/**", "RaySignKit/**", "Scripts/make-fixtures.sh", "Scripts/signed-build.sh", "project.yml", "Package.swift", ".github/workflows/build.yml"]
   pull_request:
 
 permissions:
@@ -30,11 +30,18 @@ jobs:
         run: |
           set -o pipefail
           swift test --parallel 2>&1 | tee "$RUNNER_TEMP/package-tests.log"
+      - name: Build the package that xtool uses
+        if: always()
+        run: |
+          set -o pipefail
+          swift build --triple arm64-apple-ios17.0 --sdk "$(xcrun --sdk iphoneos --show-sdk-path)" 2>&1 | tee "$RUNNER_TEMP/xtool-package.log" | grep -E "error:|Compiling|Build complete" | tail -40
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: package-tests-log
-          path: ${{ runner.temp }}/package-tests.log
+          path: |
+            ${{ runner.temp }}/package-tests.log
+            ${{ runner.temp }}/xtool-package.log
 
   app-tests:
     name: App tests (simulator)

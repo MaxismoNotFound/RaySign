@@ -18,5 +18,6 @@ build/
 .DS_Store
 Thumbs.db
 
-# Written by XcodeGen from project.yml
-App/Info.plist
+# Written by xtool
+xtool/
+.sourcekit-lsp/
