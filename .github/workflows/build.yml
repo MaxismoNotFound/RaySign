@@ -1,0 +1,150 @@
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["App/**", "AppTests/**", "AppUITests/**", "RaySignKit/**", "Scripts/**", "project.yml", ".github/workflows/build.yml"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package-tests:
+    name: Package tests
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create test certificates and sample app
+        run: bash Scripts/make-fixtures.sh "$RUNNER_TEMP/fixtures"
+      - name: Test
+        working-directory: RaySignKit
+        env:
+          RAYSIGN_FIXTURES: ${{ runner.temp }}/fixtures
+        run: |
+          set -o pipefail
+          swift test --parallel 2>&1 | tee "$RUNNER_TEMP/package-tests.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: package-tests-log
+          path: ${{ runner.temp }}/package-tests.log
+
+  app-tests:
+    name: App tests (simulator)
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the Xcode project
+        run: brew install xcodegen && xcodegen generate
+      - name: Create test certificates and sample app
+        run: bash Scripts/make-fixtures.sh "$RUNNER_TEMP/fixtures"
+      - name: Build and test
+        env:
+          TEST_RUNNER_RAYSIGN_FIXTURES: ${{ runner.temp }}/fixtures
+        run: |
+          set -o pipefail
+          DEVICE="$(xcrun simctl list devices available --json | python3 -c 'import json,sys; print([d["udid"] for r, l in sorted(json.load(sys.stdin)["devices"].items()) if "iOS" in r for d in l if d["name"].startswith("iPhone 17")][-1])')"
+          xcodebuild test -project RaySign.xcodeproj -scheme RaySignTests -destination "id=$DEVICE" \
+            -resultBundlePath "$RUNNER_TEMP/app.xcresult" 2>&1 | tee "$RUNNER_TEMP/app-tests.log" | grep -E "error:|warning: .*App/|Test (Case|Suite)|\*\* " || exit 1
+      - name: Collect screenshots
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/app.xcresult" --output-path "$RUNNER_TEMP/raw" || exit 0
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import json, os, shutil, sys
+          root = sys.argv[1]
+          for test in json.load(open(f"{root}/raw/manifest.json")):
+              for item in test["attachments"]:
+                  name = item["suggestedHumanReadableName"].split("_")[0]
+                  if item["exportedFileName"].endswith((".png", ".jpg", ".jpeg", ".heic")):
+                      shutil.copy(f"{root}/raw/{item['exportedFileName']}", f"{root}/screenshots/{name}{os.path.splitext(item['exportedFileName'])[1]}")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-tests-log
+          path: ${{ runner.temp }}/app-tests.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: ignore
+
+  unsigned-ipa:
+    name: ${{ matrix.configuration }} IPA (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration: [Debug, Release]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the Xcode project
+        run: brew install xcodegen && xcodegen generate
+      - name: Build for iPhone and iPad
+        run: |
+          set -o pipefail
+          xcodebuild build -project RaySign.xcodeproj -scheme RaySign -configuration ${{ matrix.configuration }} \
+            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            2>&1 | tee build.log | grep -E "error:|warning: .*App/|\*\* " || exit 1
+      - name: Package
+        run: |
+          mkdir -p ipa/Payload
+          cp -R "build/Build/Products/${{ matrix.configuration }}-iphoneos/RaySign.app" ipa/Payload/
+          (cd ipa && zip -qry "../RaySign-${{ matrix.configuration }}-unsigned.ipa" Payload)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RaySign-${{ matrix.configuration }}-unsigned
+          path: RaySign-*-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: build-log-${{ matrix.configuration }}
+          path: build.log
+
+  signing-configured:
+    name: Look for signing secrets
+    # Secrets are never available to pull requests from forks.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          READY: ${{ secrets.SIGNING_CERTIFICATE_P12 != '' && secrets.PROVISIONING_PROFILE != '' }}
+        run: |
+          echo "ready=$READY" >> "$GITHUB_OUTPUT"
+          [ "$READY" = true ] || echo "No signing secrets, so only unsigned builds are made. See docs/BUILDING.md." >> "$GITHUB_STEP_SUMMARY"
+
+  signed-ipa:
+    name: Signed IPA
+    needs: [signing-configured, package-tests, app-tests]
+    if: needs.signing-configured.outputs.ready == 'true'
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate the Xcode project
+        run: brew install xcodegen && xcodegen generate
+      - name: Archive and export
+        env:
+          SIGNING_CERTIFICATE_P12: ${{ secrets.SIGNING_CERTIFICATE_P12 }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+          PROVISIONING_PROFILE: ${{ secrets.PROVISIONING_PROFILE }}
+        run: bash Scripts/signed-build.sh export
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RaySign-signed
+          path: export/*.ipa
