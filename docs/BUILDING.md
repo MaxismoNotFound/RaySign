@@ -3,7 +3,7 @@
 You don't need a Mac. There are two ways to build, and they work side by side:
 
 - **On your PC with xtool.** Fast, and doesn't need GitHub. It can't run the tests, because they need macOS and the iOS Simulator.
-- **On GitHub Actions.** Runs every test on a Mac in the cloud. This is free for public repositories. Private repositories use up included minutes faster on Mac machines.
+- **On GitHub Actions.** Runs every test on a Mac in the cloud, only when you start it by hand. This is free for public repositories. Private repositories use up included minutes faster on Mac machines.
 
 ## Build on your PC
 
@@ -47,9 +47,9 @@ xtool can also sign and install the app over USB with your Apple Account. See [i
 
 ## Make a change
 
-Edit any file in your usual editor, then commit and push to `main`. A push that changes code starts a build on GitHub. Project settings are in `project.yml` for Xcode and `xtool.yml` for xtool, and package dependencies are in `RaySignKit/Package.swift`.
+Edit any file in your usual editor, build on your PC, then commit and push to `main`. Pushing doesn't start a build on GitHub. Project settings are in `project.yml` for Xcode and `xtool.yml` for xtool, and package dependencies are in `RaySignKit/Package.swift`.
 
-To start a build by hand:
+To start a build on GitHub:
 
 1. Open the repository on GitHub and choose **Actions**.
 2. Choose **Build**, then **Run workflow**.
@@ -118,7 +118,7 @@ In the repository, choose **Settings**, **Secrets and variables**, **Actions**, 
 | `SIGNING_CERTIFICATE_PASSWORD` | The password of the P12 file |
 | `PROVISIONING_PROFILE` | The `.mobileprovision` file as text, copied the same way |
 
-The next build makes the `RaySign-signed` artifact. The team, the bundle identifier and the kind of distribution are read from the profile. GitHub hides secrets in logs, and pull requests from forks can't read them.
+The next build you start makes the `RaySign-signed` artifact. The team, the bundle identifier and the kind of distribution are read from the profile. GitHub hides secrets in logs.
 
 ### Which profile to use
 

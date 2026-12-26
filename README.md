@@ -2,7 +2,7 @@
 
 RaySign is a native iOS app that signs IPA files on the device with your own certificate, browses AltStore sources, and shows which apps in your library have newer versions.
 
-It is written in Swift and SwiftUI for iOS 17 and later, and uses Liquid Glass on iOS 26. The whole project is maintained from Windows: [xtool](https://xtool.sh) builds it on your PC, and GitHub Actions tests it on a Mac in the cloud.
+It is written in Swift and SwiftUI for iOS 17 and later, and uses Liquid Glass on iOS 26. The whole project is maintained from Windows: [xtool](https://xtool.sh) builds it on your PC, and GitHub Actions can test it on a Mac in the cloud when you start it by hand.
 
 ## What it does
 

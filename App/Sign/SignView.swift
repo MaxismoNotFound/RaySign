@@ -24,11 +24,8 @@ struct SignView: View {
                     Button("Library", systemImage: "books.vertical") { model.showsLibrary = true }
                 }
             }
-            .fileImporter(isPresented: $picksFile, allowedContentTypes: [.ipa]) { result in
-                switch result {
-                case .success(let url): Task { await model.importIPA(url) }
-                case .failure(let error): model.report("The app couldn't be opened", error)
-                }
+            .filePicker(isPresented: $picksFile, types: [.ipa]) { urls in
+                for url in urls { await model.importIPA(url) }
             }
         }
         .sensoryFeedback(trigger: phase) { _, phase in

@@ -39,6 +39,8 @@ for name in valid expired other nosign; do test -s "$name.pem"; done
 p12() { "$SSL" pkcs12 -export -inkey "$1.key" -in "$1.pem" -certfile ca.pem -passout "pass:$PASSWORD" -out "$2" "${@:3}"; }
 p12 valid valid.p12
 p12 valid legacy.p12 -legacy
+PASSWORD='pàsswörd €' p12 valid accented.p12
+PASSWORD='pàsswörd €' p12 valid accented-legacy.p12 -legacy
 p12 expired expired.p12
 p12 other other.p12
 p12 nosign nosign.p12

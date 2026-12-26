@@ -24,6 +24,9 @@ final class CertificateTests: TemporaryFolderTestCase {
         }
         XCTAssertNoThrow(try SigningIdentity(p12: Fixture.data("nopassword.p12"), password: ""))
         assertThrows(CertificateError.wrongPassword) { try SigningIdentity(p12: Fixture.data("nopassword.p12"), password: "x") }
+        for file in ["accented.p12", "accented-legacy.p12"] {
+            XCTAssertNoThrow(try SigningIdentity(p12: Fixture.data(file), password: "pàsswörd €"), file)
+        }
     }
 
     func testFilesThatAreNotCertificates() throws {

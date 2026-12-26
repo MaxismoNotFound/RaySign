@@ -32,11 +32,8 @@ struct ProfilesView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) { Button("Import profile", systemImage: "plus") { picksFiles = true } }
         }
-        .fileImporter(isPresented: $picksFiles, allowedContentTypes: [.mobileProvision, .mobileProvisioning], allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls): model.importProfiles(urls)
-            case .failure(let error): model.report("The profile couldn't be opened", error)
-            }
+        .filePicker(isPresented: $picksFiles, types: [.mobileProvision, .mobileProvisioning], allowsMultipleSelection: true) { urls in
+            model.importProfiles(urls)
         }
     }
 }

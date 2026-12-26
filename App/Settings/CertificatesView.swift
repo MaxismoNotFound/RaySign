@@ -35,11 +35,8 @@ struct CertificatesView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) { Button("Import certificate", systemImage: "plus") { picksFile = true } }
         }
-        .fileImporter(isPresented: $picksFile, allowedContentTypes: [.pkcs12]) { result in
-            switch result {
-            case .success(let url): model.openCertificate(url)
-            case .failure(let error): model.report("The certificate couldn't be opened", error)
-            }
+        .filePicker(isPresented: $picksFile, types: [.pkcs12]) { urls in
+            urls.forEach(model.openCertificate)
         }
     }
 }

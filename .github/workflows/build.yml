@@ -1,11 +1,7 @@
 name: Build
 
-on:
-  workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ["App/**", "AppTests/**", "AppUITests/**", "RaySignKit/**", "Scripts/make-fixtures.sh", "Scripts/signed-build.sh", "project.yml", "Package.swift", ".github/workflows/build.yml"]
-  pull_request:
+# Only by hand: everyday builds run locally with Scripts/xtool-build.sh.
+on: workflow_dispatch
 
 permissions:
   contents: read
