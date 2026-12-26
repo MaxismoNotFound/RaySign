@@ -1,0 +1,11 @@
+#!/bin/bash
+# Ubuntu's OpenSSL can't set the dates of a certificate, so the expired one gets a negative lifetime.
+args=()
+while (($#)); do
+    case $1 in
+        -not_before) shift 2 ;;
+        -not_after) args+=(-days -1); shift 2 ;;
+        *) args+=("$1"); shift ;;
+    esac
+done
+exec /usr/bin/openssl "${args[@]}"

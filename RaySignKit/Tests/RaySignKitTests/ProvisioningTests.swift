@@ -1,5 +1,5 @@
 import XCTest
-@testable import RaySignKit
+@_spi(Testing) @testable import RaySignKit
 
 final class ProvisioningTests: TemporaryFolderTestCase {
     func testReadingAProfile() throws {

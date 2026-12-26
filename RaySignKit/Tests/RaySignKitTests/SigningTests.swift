@@ -1,5 +1,5 @@
 import XCTest
-@testable import RaySignKit
+@_spi(Testing) @testable import RaySignKit
 
 final class SigningTests: TemporaryFolderTestCase {
     private func request(profile: String = "wildcard", others: [String] = [], edit: (inout SigningOptions) -> Void = { _ in }) throws -> SigningRequest {
@@ -73,7 +73,8 @@ final class SigningTests: TemporaryFolderTestCase {
         XCTAssertEqual(main["com.apple.security.application-groups"] as? [String], ["group.app.raysign.sample"])
         let widget = try XCTUnwrap(CodeSignature.entitlements(ofBinaryAt: extensionFolder.appendingPathComponent("Widget")))
         XCTAssertEqual(widget["application-identifier"] as? String, "RAYTEST001.app.raysign.sample.widget")
-        XCTAssertNil(try CodeSignature.entitlements(ofBinaryAt: app.appendingPathComponent("Frameworks/Kit.framework/Kit")))
+        // Zsign gives libraries an empty list, which iOS treats like none.
+        XCTAssertEqual(try CodeSignature.entitlements(ofBinaryAt: app.appendingPathComponent("Frameworks/Kit.framework/Kit"))?.count ?? 0, 0)
     }
 
     func testOptionsAreApplied() async throws {

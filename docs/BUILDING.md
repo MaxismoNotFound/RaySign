@@ -2,7 +2,7 @@
 
 You don't need a Mac. There are two ways to build, and they work side by side:
 
-- **On your PC with xtool.** Fast, and doesn't need GitHub. It can't run the tests, because they need macOS and the iOS Simulator.
+- **On your PC with xtool.** Fast, and doesn't need GitHub. Most package tests run there too. The app and interface tests need macOS and the iOS Simulator.
 - **On GitHub Actions.** Runs every test on a Mac in the cloud, only when you start it by hand. This is free for public repositories. Private repositories use up included minutes faster on Mac machines.
 
 ## Build on your PC
@@ -44,6 +44,18 @@ The result is `xtool/RaySign-release.ipa`, unsigned. Add `debug` at the end for 
 This build has only the light app icon, because xtool can't compile asset catalogs.
 
 xtool can also sign and install the app over USB with your Apple Account. See [its documentation](https://xtool.sh/tutorials/xtool/).
+
+### Run the package tests
+
+```powershell
+wsl -d RaySign -u root -- bash Scripts/linux-tests/run.sh
+```
+
+This runs the tests in `RaySignKit/Tests` on Linux, on a copy in which small replacements stand in for Apple's CryptoKit, Security and parts of Foundation. To run only some, add for example `--filter SigningTests`.
+
+It leaves out installing apps, the revocation check, the Keychain, Apple's `codesign` as a second opinion, and the exclusion from backups. Only GitHub Actions covers those, apart from the revocation check, which has no test. The sample app is signed with RaySign's own signing core instead of `codesign`.
+
+If the tests can't find OpenSSL, you set up the Ubuntu before they existed: run `Scripts/setup-xtool.sh` again.
 
 ## Make a change
 

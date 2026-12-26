@@ -34,7 +34,7 @@ Open the [Actions tab](../../actions/workflows/build.yml), choose the latest suc
 | `App/` | The SwiftUI app, one folder per screen |
 | `RaySignKit/` | Signing, archives, certificates, profiles, sources, updates, library |
 | `AppTests/`, `AppUITests/`, `RaySignKit/Tests/` | Tests |
-| `Scripts/` | The xtool setup and build, and the test certificates and signed build that GitHub Actions uses |
+| `Scripts/` | The xtool setup and build, the package tests on Linux, and the test certificates and signed build that GitHub Actions uses |
 | `Package.swift`, `xtool.yml` | Project definition for xtool |
 | `project.yml` | Project definition for Xcode, used by GitHub Actions through XcodeGen |
 

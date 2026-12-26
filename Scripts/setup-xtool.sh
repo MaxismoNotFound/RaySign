@@ -19,8 +19,8 @@ curl -fsSL "https://github.com/xtool-org/xtool/releases/download/$XTOOL/xtool-x8
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
     binutils ca-certificates curl git gnupg2 libc6-dev libcurl4-openssl-dev libedit2 libgcc-13-dev \
-    libncurses-dev libpython3-dev libsqlite3-0 libstdc++-13-dev libxml2-dev libz3-dev pkg-config \
-    rsync tzdata unzip zip zlib1g-dev >/dev/null
+    libncurses-dev libpython3-dev libsqlite3-0 libssl-dev libstdc++-13-dev libxml2-dev libz3-dev pkg-config \
+    openssl python3 rsync tzdata unzip zip zlib1g-dev >/dev/null
 wait "$swift_job"
 wait "$xtool_job"
 

@@ -52,7 +52,7 @@ If any step fails or is cancelled, the temporary folder is deleted and no output
 
 ## Tests
 
-- `RaySignKit/Tests` covers archives, certificates, profiles, signing, verification, sources, versions, updates and storage.
+- `RaySignKit/Tests` covers archives, certificates, profiles, signing, verification, sources, versions, updates and storage. `Scripts/linux-tests` runs most of them on Windows through WSL.
 - Apple's `codesign` checks signed test apps as a second opinion.
 - `AppTests` checks the Keychain inside the real app.
 - `AppUITests` signs an app through the interface and takes screenshots of every tab.
