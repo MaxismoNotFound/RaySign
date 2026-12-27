@@ -1,6 +1,6 @@
 # Architecture
 
-RaySign has two parts. `RaySignKit` is a Swift package with all the logic and no interface. `App` is the SwiftUI app on top of it. The package also builds for macOS, so its tests run quickly without a simulator.
+RaySign has two parts. `RaySignKit` is a Swift package with all the logic and no interface. `App` is the SwiftUI app on top of it.
 
 ## Components
 
@@ -34,7 +34,7 @@ If any step fails or is cancelled, the temporary folder is deleted and no output
 
 ## Decisions
 
-**Two short project files.** `Package.swift` and `xtool.yml` let xtool build the app on Windows. `project.yml` lets XcodeGen create the Xcode project that the tests and signed builds need. Both share `App/Info.plist`. xtool can't compile asset catalogs, so the accent colors are defined in code, in `Theme.swift`, and the dark app icon is a separate file that the user can choose in the settings.
+**Two short project files.** `Package.swift` and `xtool.yml` let xtool build the app on Windows. `project.yml` lets XcodeGen create an Xcode project on a Mac. Both share `App/Info.plist`. xtool can't compile asset catalogs, so the accent colors are defined in code, in `Theme.swift`, and the dark app icon is a separate file that the user can choose in the settings.
 
 **JSON files instead of a database.** The library holds at most a few thousand small records. Each file has a version number and is written atomically. A file that can't be read is renamed and reported, never overwritten.
 
@@ -67,12 +67,3 @@ If any step fails or is cancelled, the temporary folder is deleted and no output
 **App Store banners come from the product page.** Apple's lookup service returns details and screenshots, but no banner. `AppStoreLookup` reads its address from the public web page, which Apple can change at any time. Many apps have none; the cards then show a screenshot or the icon. Results stay in memory until RaySign closes.
 
 **An unreadable version isn't a guess.** Versions that can't be compared are listed separately instead of being shown as updates.
-
-## Tests
-
-- `RaySignKit/Tests` covers archives, certificates, profiles, signing, verification, sources, versions, updates and storage. `Scripts/linux-tests` runs most of them on Windows through WSL.
-- Apple's `codesign` checks signed test apps as a second opinion.
-- `AppTests` checks the Keychain and the tab order inside the real app.
-- `AppUITests` signs an app through the interface and takes screenshots of every tab.
-
-`Scripts/make-fixtures.sh` creates new test certificates, profiles and apps for each run, so no key is stored in the repository. Sample data exists only in the `Debug-UITest` build.

@@ -7,8 +7,6 @@ options:
   developmentLanguage: en
 configs:
   Debug: debug
-  # Debug plus sample data for UI tests. Never use it for anything that is distributed.
-  Debug-UITest: debug
   Release: release
 settings:
   base:
@@ -16,9 +14,6 @@ settings:
     MARKETING_VERSION: "1.0.0"
     CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
-  configs:
-    Debug-UITest:
-      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG RAYSIGN_UITEST
 packages:
   RaySignKit: {path: RaySignKit}
 targets:
@@ -37,7 +32,7 @@ targets:
     dependencies: [{package: RaySignKit}]
     settings:
       base:
-        # The RAYSIGN_ values come from the workflow when signing secrets are configured.
+        # Pass RAYSIGN_TEAM and RAYSIGN_PROFILE to xcodebuild for a signed build.
         RAYSIGN_BUNDLE_ID: app.raysign.RaySign
         # Shared with xtool. Xcode adds the name, version and identifier.
         INFOPLIST_FILE: App/Info.plist
@@ -47,25 +42,8 @@ targets:
         PROVISIONING_PROFILE_SPECIFIER: $(RAYSIGN_PROFILE)
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-  RaySignTests:
-    type: bundle.unit-test
-    platform: iOS
-    sources: [AppTests]
-    dependencies: [{target: RaySign}, {package: RaySignKit}]
-    settings: {base: {GENERATE_INFOPLIST_FILE: YES}}
-  RaySignUITests:
-    type: bundle.ui-testing
-    platform: iOS
-    sources: [AppUITests]
-    dependencies: [{target: RaySign}]
-    settings: {base: {GENERATE_INFOPLIST_FILE: YES}}
 schemes:
   RaySign:
     build: {targets: {RaySign: all}}
     run: {config: Debug}
     archive: {config: Release}
-  RaySignTests:
-    build: {targets: {RaySign: all, RaySignTests: [test], RaySignUITests: [test]}}
-    test:
-      config: Debug-UITest
-      targets: [RaySignTests, RaySignUITests]

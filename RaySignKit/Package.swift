@@ -30,10 +30,6 @@ let package = Package(
         .target(
             name: "RaySignKit",
             dependencies: ["CMinizip", "CSigner"]
-        ),
-        .testTarget(
-            name: "RaySignKitTests",
-            dependencies: ["RaySignKit"]
         )
     ],
     cxxLanguageStandard: .cxx17

@@ -2,7 +2,7 @@
 
 RaySign is a native iOS app that signs IPA files on the device with your own certificate, browses AltStore sources, and shows which apps in your library have newer versions.
 
-It is written in Swift and SwiftUI for iOS 17 and later, and uses Liquid Glass on iOS 26. The whole project is maintained from Windows: [xtool](https://xtool.sh) builds it on your PC, and GitHub Actions can test it on a Mac in the cloud when you start it by hand.
+It is written in Swift and SwiftUI for iOS 17 and later, and uses Liquid Glass on iOS 26. The whole project is maintained from Windows, where [xtool](https://xtool.sh) builds it.
 
 ## What it does
 
@@ -27,9 +27,7 @@ You need a certificate and a profile issued by Apple. Only sign apps you have th
 
 ## Get a build
 
-Build it on your PC with `Scripts/xtool-build.sh`, as described in [docs/BUILDING.md](docs/BUILDING.md), or download one.
-
-Open the [Actions tab](../../actions/workflows/build.yml), choose the latest successful run, and download an artifact. The same page explains signing secrets and what each artifact is for.
+Build it on your PC with `Scripts/xtool-build.sh`, as described in [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Find your way around
 
@@ -37,10 +35,9 @@ Open the [Actions tab](../../actions/workflows/build.yml), choose the latest suc
 |---|---|
 | `App/` | The SwiftUI app, one folder per screen |
 | `RaySignKit/` | Signing, archives, certificates, profiles, sources, updates, library |
-| `AppTests/`, `AppUITests/`, `RaySignKit/Tests/` | Tests |
-| `Scripts/` | The xtool setup and build, the package tests on Linux, and the test certificates and signed build that GitHub Actions uses |
+| `Scripts/` | The xtool setup and build, and the ElleKit build |
 | `Package.swift`, `xtool.yml` | Project definition for xtool |
-| `project.yml` | Project definition for Xcode, used by GitHub Actions through XcodeGen |
+| `project.yml` | Project definition for Xcode on a Mac, through XcodeGen |
 
 - [Technical assessment](docs/ASSESSMENT.md): what was learned from Feather, Quill and Zsign
 - [Installing signed apps](docs/INSTALLING.md): how it works, and what to do when it fails
