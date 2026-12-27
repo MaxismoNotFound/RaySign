@@ -10,7 +10,7 @@ With **Install after signing**, under **Signing options** in the settings, the i
 
 An app that is already signed doesn't need signing again: its page in the library, and the menu when you hold it in the list, offer **Install** as long as the signed IPA is there and its profile is valid.
 
-RaySign opens the installer itself, without a Safari page. An earlier version that did so stopped after the question from iOS on a real device; its Info.plist didn't yet allow the local connection described below. The current version hasn't been tried on a device yet, and the iOS Simulator has no app installer.
+RaySign opens the installer itself, without a Safari page. Signing and installing are confirmed on a real device with iOS 27.3.1. The iOS Simulator has no app installer.
 
 ## If it doesn't work
 
@@ -39,7 +39,7 @@ iOS installs an app from outside the App Store in two steps. It first reads a sh
 
 iOS suspends an app soon after you leave it, which would stop the download from RaySign. RaySign therefore plays silence while an installation is under way. It stops when iOS has finished, a minute after the last news from it, or after five minutes without a request.
 
-**RaySign itself** needs one more step. iOS doesn't replace an app while it runs: the new version waits at 0 until the old one is closed. RaySign can't close at once, because iOS downloads the new version from it. So it closes by itself three seconds after iOS has all of it. Older iOS versions closed the app themselves, and iOS 26 stopped doing so, as [a developer reports to Apple](https://developer.apple.com/forums/thread/847091). Sentry's updater and other signers that install themselves close too. This hasn't been tried on a device yet.
+**RaySign itself** needs one more step. iOS doesn't replace an app while it runs: the new version waits at 0 until the old one is closed. RaySign can't close at once, because iOS downloads the new version from it. So it closes by itself three seconds after iOS has all of it. Older iOS versions closed the app themselves, and iOS 26 stopped doing so, as [a developer reports to Apple](https://developer.apple.com/forums/thread/847091). Sentry's updater and other signers that install themselves close too. This is confirmed on a real device.
 
 So the app never leaves the device. The service receives its name, bundle identifier and version, and sees your IP address like any website.
 
