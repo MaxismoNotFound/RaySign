@@ -20,7 +20,7 @@ targets:
     platform: iOS
     sources:
       - path: App
-        excludes: ["Resources/Licenses", "Resources/ElleKit", "Info.plist"]
+        excludes: ["Resources/Licenses", "Resources/ElleKit", "Resources/Icon", "Info.plist"]
       - path: App/Resources/Licenses
         type: folder
         buildPhase: resources

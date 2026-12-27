@@ -1,10 +1,12 @@
 version: 1
 bundleID: app.raysign.ios
 infoPath: App/Info.plist
-iconPath: App/Resources/Assets.xcassets/AppIcon.appiconset/icon-light.png
 resources:
   - App/Resources/Licenses
   - App/Resources/ElleKit
   - App/Resources/PrivacyInfo.xcprivacy
-  # The other icon in Settings, Appearance; see CFBundleIcons in Info.plist.
-  - App/Resources/Assets.xcassets/AppIcon.appiconset/icon-dark.png
+  # The icon, made by Scripts/make-icon.py; see CFBundleIcons in Info.plist.
+  - App/Resources/Icon/Assets.car
+  - App/Resources/Icon/AppIcon60x60@2x.png
+  - App/Resources/Icon/AppIcon76x76@2x~ipad.png
+  - App/Resources/Icon/AppIconDark60x60@2x.png

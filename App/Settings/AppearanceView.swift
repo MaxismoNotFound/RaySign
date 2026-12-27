@@ -49,7 +49,7 @@ struct AppearanceView: View {
 
     private static let darkIcon = "icon-dark"
     /// Only builds made with xtool contain it as a file. Xcode's have it in the asset catalog, where iOS chooses it by itself.
-    private static let hasDarkIcon = UIApplication.shared.supportsAlternateIcons && Bundle.main.url(forResource: darkIcon, withExtension: "png") != nil
+    private static let hasDarkIcon = UIApplication.shared.supportsAlternateIcons && Bundle.main.url(forResource: "AppIconDark60x60@2x", withExtension: "png") != nil
 
     private func setIcon(_ name: String?) {
         guard UIApplication.shared.alternateIconName != name else { return }

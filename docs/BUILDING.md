@@ -34,13 +34,33 @@ wsl -d RaySign -u root -- bash Scripts/xtool-build.sh
 
 The result is `xtool/RaySign-release.ipa`, unsigned. Add `debug` at the end for a version with debugging information. The first build takes longer than later ones, and later ones reuse unchanged parts. Use the script instead of running `xtool dev build` yourself: it works on a copy on the faster Linux disk, and it corrects an [xtool 1.x bug](https://github.com/xtool-org/xtool/issues/351) that makes iOS show the app without Liquid Glass.
 
-This build doesn't change its app icon with light and dark mode, because xtool can't compile asset catalogs. The dark icon can be chosen in the app under **Settings**, **Appearance**. The PNG files in `App/Resources/Assets.xcassets/AppIcon.appiconset` are flat versions of `RaySign Icon.icon`, without the Liquid Glass effect: replace them when the icon changes.
+The app icon follows light, dark and mono mode. An icon that is always dark can be chosen in the app under **Settings**, **Appearance**.
 
 xtool can also sign and install the app over USB with your Apple Account. See [its documentation](https://xtool.sh/tutorials/xtool/).
 
 ## Make a change
 
 Edit any file in your usual editor, build on your PC, then commit and push to `main`. Project settings are in `project.yml` for Xcode and `xtool.yml` for xtool, and package dependencies are in `RaySignKit/Package.swift`.
+
+## Change the icon
+
+xtool can't compile Icon Composer files, so the compiled icon is kept in `App/Resources/Icon`. After changing `RaySign Icon.icon`, rebuild it with [accord](https://github.com/MiloLug/dine-accord), a replacement for Apple's compiler. Install it once, in PowerShell:
+
+```powershell
+wsl -d RaySign -u root -- apt-get install -y cargo-1.97 rustc-1.97 build-essential git
+```
+
+```powershell
+wsl -d RaySign -u root -- env RUSTC=rustc-1.97 cargo-1.97 install --git https://github.com/MiloLug/dine-accord --tag v2.4.0 --locked --root /usr/local
+```
+
+Then run:
+
+```powershell
+wsl -d RaySign -u root -- python3 Scripts/make-icon.py
+```
+
+The script also sets the dark colours and works around faults in accord, so its output can differ from what Icon Composer shows: the overlay blend is missing.
 
 ## Publish a version
 

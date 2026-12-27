@@ -5,17 +5,19 @@
 	<key>CFBundleDisplayName</key>
 	<string>RaySign</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.1.0</string>
+	<string>1.1.1</string>
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>6</string>
 	<key>CFBundleIcons</key>
 	<dict>
 		<key>CFBundlePrimaryIcon</key>
 		<dict>
 			<key>CFBundleIconFiles</key>
 			<array>
-				<string>icon-light</string>
+				<string>AppIcon60x60</string>
 			</array>
+			<key>CFBundleIconName</key>
+			<string>AppIcon</string>
 		</dict>
 		<key>CFBundleAlternateIcons</key>
 		<dict>
@@ -23,8 +25,35 @@
 			<dict>
 				<key>CFBundleIconFiles</key>
 				<array>
-					<string>icon-dark</string>
+					<string>AppIconDark60x60</string>
 				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIconDark</string>
+			</dict>
+		</dict>
+	</dict>
+	<key>CFBundleIcons~ipad</key>
+	<dict>
+		<key>CFBundlePrimaryIcon</key>
+		<dict>
+			<key>CFBundleIconFiles</key>
+			<array>
+				<string>AppIcon60x60</string>
+				<string>AppIcon76x76</string>
+			</array>
+			<key>CFBundleIconName</key>
+			<string>AppIcon</string>
+		</dict>
+		<key>CFBundleAlternateIcons</key>
+		<dict>
+			<key>icon-dark</key>
+			<dict>
+				<key>CFBundleIconFiles</key>
+				<array>
+					<string>AppIconDark60x60</string>
+				</array>
+				<key>CFBundleIconName</key>
+				<string>AppIconDark</string>
 			</dict>
 		</dict>
 	</dict>
