@@ -15,8 +15,8 @@ public struct AppStoreListing: Hashable, Sendable {
     public let ratingCount: Int?
     public let page: URL?
     public let screenshots: [URL]
-    /// The wide picture at the top of the app's page. Many apps have none.
-    public internal(set) var banner: URL?
+    /// The wide picture at the top of the app's page. Many apps have none. See `AppStoreLookup.banner(of:)`.
+    public var banner: URL?
 }
 
 /// Finds apps in the App Store by their bundle identifier, which is all that Apple gets.
@@ -29,21 +29,27 @@ public struct AppStoreLookup: Sendable {
         session = URLSession(configuration: configuration)
     }
 
-    /// Nil when the app isn't in the store of `country`, a code such as "it", nor in the American one.
+    /// Without the banner, which takes much longer to find. Nil when the app isn't in the store of `country`, a code
+    /// such as "it", nor in the American one.
     public func listing(for bundleIdentifier: String, country: String) async throws -> AppStoreListing? {
         for country in country.lowercased() == "us" ? ["us"] : [country.lowercased(), "us"] {
             var address = URLComponents(string: "https://itunes.apple.com/lookup")!
             address.queryItems = [URLQueryItem(name: "bundleId", value: bundleIdentifier), URLQueryItem(name: "country", value: country)]
-            guard let url = address.url, var listing = try Self.listing(in: await data(url)) else { continue }
-            // The lookup doesn't include the banner. Without it, the rest is still useful.
-            if let page = listing.page, let content = try? await data(page) { listing.banner = Self.banner(in: content) }
+            guard let url = address.url, let listing = try Self.listing(in: await data(URLRequest(url: url))) else { continue }
             return listing
         }
         return nil
     }
 
-    private func data(_ url: URL) async throws -> Data {
-        let (data, response) = try await session.data(for: URLRequest(url: url), delegate: SecureRedirects())
+    /// The lookup doesn't include the banner, so this downloads the app's page.
+    public func banner(of listing: AppStoreListing) async -> URL? {
+        // shortcut: a saved page counts however old it is; check its age if apps keep showing old banners.
+        guard let page = listing.page, let content = try? await data(URLRequest(url: page, cachePolicy: .returnCacheDataElseLoad)) else { return nil }
+        return Self.banner(in: content)
+    }
+
+    private func data(_ request: URLRequest) async throws -> Data {
+        let (data, response) = try await session.data(for: request, delegate: SecureRedirects())
         // Apple refuses requests for a while after too many of them.
         guard let status = (response as? HTTPURLResponse)?.statusCode, status == 200 else { throw URLError(.badServerResponse) }
         return data

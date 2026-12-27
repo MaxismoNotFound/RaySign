@@ -11,8 +11,6 @@ configs:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0.0"
-    CURRENT_PROJECT_VERSION: "1"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 packages:
   RaySignKit: {path: RaySignKit}
@@ -33,8 +31,8 @@ targets:
     settings:
       base:
         # Pass RAYSIGN_TEAM and RAYSIGN_PROFILE to xcodebuild for a signed build.
-        RAYSIGN_BUNDLE_ID: app.raysign.RaySign
-        # Shared with xtool. Xcode adds the name, version and identifier.
+        RAYSIGN_BUNDLE_ID: app.raysign.ios
+        # Shared with xtool. Xcode adds the name and identifier.
         INFOPLIST_FILE: App/Info.plist
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: $(RAYSIGN_BUNDLE_ID)

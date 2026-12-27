@@ -43,14 +43,12 @@ struct RemoteImage<Placeholder: View>: View {
 
     var body: some View {
         let picture = loaded?.url == url ? loaded?.picture : Pictures.ready(url, box: box, scale: scale)
+        let shown = picture ?? Pictures.icon(url)
         ZStack {
-            if let picture = picture ?? Pictures.icon(url) {
-                let image = picture.image.resizable().aspectRatio(contentMode: mode)
-                if shines { image.shines(picture.glow) } else { image }
-            } else {
-                placeholder
-            }
+            if let shown { shown.image.resizable().aspectRatio(contentMode: mode) } else { placeholder }
         }
+        // Also while a picture that made room in memory loads again.
+        .shines(shines ? shown?.glow ?? Pictures.glow(url) : nil)
         .task(id: url) {
             if let picture {
                 loaded = (url, picture)

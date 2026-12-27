@@ -52,7 +52,7 @@ If any step fails or is cancelled, the temporary folder is deleted and no output
 
 **Extensions may share the app's profile.** Their own identifier then differs from the one in their signature. Zsign and Feather always sign this way, and [Feather issue 782](https://github.com/claration/feather/issues/782) shows iOS 18 installing such an app. RaySign does it only when no profile covers the extension, and says so before signing.
 
-**Large sources stay off the main actor.** A source can list tens of thousands of apps. Saved catalogs are read after the app has started, and searches run in the background. `discover` checks only as many versions as it needs. `Pictures` decodes each picture at the size it shows and keeps it in memory, because `AsyncImage` does neither.
+**Large sources stay off the main actor.** A source can list tens of thousands of apps. Saved catalogs are read after the app has started, and searches run in the background. `discover` checks only as many versions as it needs. `Pictures` decodes each picture at the size it shows and keeps it in memory, because `AsyncImage` does neither. A picture on disk shows without waiting for its server, and is checked in the background for the next time.
 
 **Dylibs are added by RaySign's own code.** Zsign can do it too, but writes without checking the space when it can't tell how much there is. `MachOFile.addLibrary` checks it first. The options choose the folder and whether the app finds the dylib through `@executable_path` or `@rpath`; for the second, RaySign adds the search path if it's missing.
 
@@ -65,5 +65,11 @@ If any step fails or is cancelled, the temporary folder is deleted and no output
 **Networking is separate from signing.** Code in `Sources` never touches a certificate, and code in `Signing` never uses the network. Three features send something about the user's files. The revocation check and installing do so only on request. `AppStoreLookup` sends Apple the bundle identifier of each app on the Home screen or whose page is open.
 
 **App Store banners come from the product page.** Apple's lookup service returns details and screenshots, but no banner. `AppStoreLookup` reads its address from the public web page, which Apple can change at any time. Many apps have none; the cards then show a screenshot or the icon. Results stay in memory until RaySign closes.
+
+**RaySign finds its own updates in its own source.** `SelfUpdater` reads `altsource.json` from the repository, the same file that other signers add, so there is one list of versions. It compares it with the running app and not with the library, and looks for the published identifier, because whatever signed RaySign may have changed it. When an update is signed, `SigningSession` suggests the identifier of the running app: iOS would otherwise install a second RaySign without the user's data.
+
+**Updates wait for the preferred source.** Several sources can list one app under the same identifier, often with different modifications. When the user prefers one of them, `UpdateFinder` ignores the others, even if they have a newer version, so an update never replaces one modification with another. The others count again when the source is removed or drops the app, but not while its catalog hasn't loaded. The choice is stored in `SourceRecord`, so it goes when the source is removed. The menu for it, and for the source and version to download, is on every page of an app, and updates open the same page as search results. Search and Home show each app once, through `onePerApp`: from the preferred source, or else the newest version that can be downloaded.
+
+**An update goes the way of Resign.** The Update button downloads the version, then signs it with the configuration of the app's last successful signing. If the signing screen is in use, or the user cancels, the library already holds the new version, so it's no longer an update; `UpdateReport.downloaded` keeps it on the Updates page until it is signed.
 
 **An unreadable version isn't a guess.** Versions that can't be compared are listed separately instead of being shown as updates.

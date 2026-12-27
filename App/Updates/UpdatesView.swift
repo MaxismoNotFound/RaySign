@@ -1,19 +1,41 @@
 import RaySignKit
 import SwiftUI
 
-/// Information only: nothing here downloads, signs or installs by itself.
+/// Laid out like the updates in the App Store. Nothing here downloads, signs or installs until the user taps a button.
 struct UpdatesView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        @Bindable var model = model
         let report = model.updates
-        NavigationStack(path: $model.updatesPath) {
+        // Without the file there is nothing to sign.
+        let downloaded = report.downloaded.filter { model.library.ipa(for: $0) != nil }
+        NavigationStack {
             List {
-                if report.updates.isEmpty { empty }
+                if let update = model.selfUpdater.update { SelfUpdateSection(listed: update).blurredRows() }
+                if report.updates.isEmpty, downloaded.isEmpty { empty }
                 Group {
                     if !report.updates.isEmpty {
-                        Section { ForEach(report.updates) { UpdateRow(update: $0) } }
+                        Section("Available") {
+                            ForEach(report.updates) { update in
+                                let notes = update.version.notes
+                                UpdateRow(update: update).listRowSeparator(notes == nil ? .automatic : .hidden, edges: .bottom)
+                                if let notes { ExpandableText(text: notes).font(.subheadline) }
+                            }
+                        }
+                    }
+                    if !downloaded.isEmpty {
+                        Section {
+                            ForEach(downloaded) { app in
+                                HStack(spacing: Space.medium) {
+                                    AppRow(icon: model.library.icon(for: app), title: app.metadata.name) { Text(app.metadata.versionText) }
+                                    Spacer(minLength: 0)
+                                    Button("Sign") { model.signUpdate(app) }
+                                        .buttonStyle(.bordered).buttonBorderShape(.capsule).font(.subheadline.weight(.bold))
+                                        .disabled(app.isEncrypted)
+                                        .accessibilityLabel("Sign \(app.metadata.name)")
+                                }
+                            }
+                        } header: { Text("Ready to sign") } footer: { Text("These updates are downloaded. Sign them with the choices you made for the version before.") }
                     }
                     if !report.incomparable.isEmpty {
                         Section {
@@ -30,19 +52,19 @@ struct UpdatesView: View {
                 .blurredRows()
             }
             .blurredScreen()
-            .refreshable { await model.sources.refreshAll() }
-            .animates(report.updates.map(\.id))
+            .refreshable { await model.checkForUpdates() }
+            .animates(report.updates.map(\.id) + downloaded.map(\.id.uuidString))
             .navigationTitle("Updates")
-            .navigationDestination(for: String.self) { UpdateDetailView(id: $0) }
+            .sourceDestinations()
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    if model.sources.isRefreshing { ProgressView() } else {
-                        Button("Refresh sources", systemImage: "arrow.clockwise") { Task { await model.sources.refreshAll() } }
-                            .disabled(model.sources.sources.isEmpty)
+                    if model.sources.isRefreshing || model.selfUpdater.isChecking { ProgressView() } else {
+                        Button("Check for updates", systemImage: "arrow.clockwise") { Task { await model.checkForUpdates() } }
                     }
                 }
             }
         }
+        .zoomScope()
     }
 
     private var empty: some View {
@@ -78,17 +100,45 @@ struct UpdatesView: View {
     }
 }
 
+/// A newer RaySign. Its button downloads it, and then opens the signing screen.
+struct SelfUpdateSection: View {
+    let listed: ListedApp
+
+    var body: some View {
+        if let version = listed.app.latest(for: AppModel.osVersion) {
+            Section {
+                HStack(spacing: Space.medium) {
+                    AppRow(icon: listed.app.iconURL, title: "RaySign \(version.version)") { Text("You have \(AppModel.version)") }
+                    Spacer(minLength: 0)
+                    GetButton(listed: listed).buttonStyle(.bordered)
+                }
+                if let notes = version.notes { ExpandableText(text: notes) }
+            } header: { Text("New version of RaySign") } footer: {
+                Text("Sign it with the certificate this RaySign was signed with, so that iOS replaces it and keeps your data. You can also update it in the app you installed RaySign with.")
+            }
+        }
+    }
+}
+
 struct UpdateRow: View {
     @Environment(AppModel.self) private var model
     let update: AvailableUpdate
 
     var body: some View {
-        NavigationLink(value: update.id) {
-            AppRow(icon: model.library.icon(for: update.app) ?? update.sourceApp.iconURL, title: update.app.metadata.name) {
-                VersionChange(update: update)
-                Text(update.sourceName)
+        let route = SourceRoute.app(source: update.offer.source.url, id: update.id, place: "updates")
+        NavigationLink(value: route) {
+            HStack(spacing: Space.medium) {
+                AppRow(icon: model.library.icon(for: update.app) ?? update.offer.app.iconURL, title: update.app.metadata.name) {
+                    VersionChange(update: update)
+                    Text(update.offer.source.name).lineLimit(1)
+                    if update.version.downloadURL == nil { Text("No direct download") }
+                }
+                Spacer(minLength: 0)
+                UpdateButton(listed: update.offer, version: update.version).buttonStyle(.bordered)
             }
+            .zoomSource(route)
         }
+        .navigationLinkIndicatorVisibility(.hidden)
         .accessibilityIdentifier("update-row")
     }
 }
@@ -110,47 +160,5 @@ private struct VersionChange: View {
     private func text(_ version: String, _ build: String?) -> String {
         guard update.recordedVersion == update.version.version, let build else { return version }
         return "\(version) (\(build))"
-    }
-}
-
-struct UpdateDetailView: View {
-    @Environment(AppModel.self) private var model
-    let id: String
-
-    var body: some View {
-        if let update = model.updates.updates.first(where: { $0.id == id }) {
-            List {
-                Group {
-                    Section {
-                        AppRow(icon: model.library.icon(for: update.app) ?? update.sourceApp.iconURL, title: update.app.metadata.name) { VersionChange(update: update) }
-                    }
-                    Section("Recorded in your library") {
-                        LabeledContent("Version", value: update.app.metadata.versionText)
-                        LabeledContent("Imported") { Text(update.app.importedAt, style: .date) }
-                        NavigationLink("Open in library") { LibraryAppView(id: update.app.id) }
-                    }
-                    Section("Available") {
-                        LabeledContent("Version", value: update.version.version)
-                        if let build = update.version.build { LabeledContent("Build", value: build) }
-                        if let date = update.version.date { LabeledContent("Released") { Text(date, style: .date) } }
-                        if let size = update.version.size { LabeledContent("Size", value: size.fileSize) }
-                        LabeledContent("Source", value: update.sourceName)
-                        if !update.otherSources.isEmpty { LabeledContent("Also newer in", value: update.otherSources.formatted()) }
-                        Button("Show in source", systemImage: "square.stack.3d.up") { model.showInSearch(source: update.sourceURL, app: update.sourceApp.id) }
-                    }
-                    Section("Release notes") {
-                        if let notes = update.version.notes { Text(notes).textSelection(.enabled) } else {
-                            Text("The source gives no release notes for this version.").foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .blurredRows()
-            }
-            .blurredScreen()
-            .navigationTitle(update.app.metadata.name)
-            .navigationBarTitleDisplayMode(.inline)
-        } else {
-            ContentUnavailableView("No newer version", systemImage: "checkmark.circle", description: Text("Your library now has the latest version your sources list."))
-        }
     }
 }

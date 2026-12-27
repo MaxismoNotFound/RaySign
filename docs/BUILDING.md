@@ -34,13 +34,23 @@ wsl -d RaySign -u root -- bash Scripts/xtool-build.sh
 
 The result is `xtool/RaySign-release.ipa`, unsigned. Add `debug` at the end for a version with debugging information. The first build takes longer than later ones, and later ones reuse unchanged parts. Use the script instead of running `xtool dev build` yourself: it works on a copy on the faster Linux disk, and it corrects an [xtool 1.x bug](https://github.com/xtool-org/xtool/issues/351) that makes iOS show the app without Liquid Glass.
 
-This build doesn't change its app icon with light and dark mode, because xtool can't compile asset catalogs. The dark icon can be chosen in the app under **Settings**, **Appearance**.
+This build doesn't change its app icon with light and dark mode, because xtool can't compile asset catalogs. The dark icon can be chosen in the app under **Settings**, **Appearance**. The PNG files in `App/Resources/Assets.xcassets/AppIcon.appiconset` are flat versions of `RaySign Icon.icon`, without the Liquid Glass effect: replace them when the icon changes.
 
 xtool can also sign and install the app over USB with your Apple Account. See [its documentation](https://xtool.sh/tutorials/xtool/).
 
 ## Make a change
 
 Edit any file in your usual editor, build on your PC, then commit and push to `main`. Project settings are in `project.yml` for Xcode and `xtool.yml` for xtool, and package dependencies are in `RaySignKit/Package.swift`.
+
+## Publish a version
+
+1. Raise `CFBundleShortVersionString` and `CFBundleVersion` in `App/Info.plist`, and build.
+2. In `altsource.json`, add the version at the top of `versions`, with the size of `xtool/RaySign-release.ipa` in bytes, and repeat it in the fields above, which older signers read.
+3. Create the release before you push `altsource.json`, because signers and RaySign offer the version as soon as the file is on `main`:
+
+   ```powershell
+   gh release create v1.1.0 xtool/RaySign-release.ipa --title "RaySign 1.1.0" --notes "What is new"
+   ```
 
 ## Install RaySign
 

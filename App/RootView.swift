@@ -13,7 +13,7 @@ struct RootView: View {
             ForEach(AppTab.ordered(by: tabOrder)) { tab in
                 screen(tab)
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
-                    .badge(tab == .updates ? model.updates.updates.count : 0)
+                    .badge(tab == .updates ? model.updates.updates.count + (model.selfUpdater.update == nil ? 0 : 1) : 0)
                     .tag(tab)
             }
         }
@@ -26,7 +26,7 @@ struct RootView: View {
         .onOpenURL { model.open($0) }
         .task {
             await model.signing.removeLeftovers()
-            if refreshesOnLaunch { await model.sources.refreshAll() }
+            if refreshesOnLaunch { await model.checkForUpdates() }
         }
     }
 
@@ -61,6 +61,9 @@ private struct Prompts: ViewModifier {
             ) { _ in Button("OK") {} } message: { Text($0.message) }
             .sheet(item: whileActive($model.pendingCertificate)) { ImportCertificateView($0) }
             .sheet(item: whileActive($model.pendingSource)) { AddSourceView(text: $0.text) }
+            .sheet(item: whileActive($model.installRecord)) { record in
+                if let app = record.signedApp { InstallView(record: record, app: app.metadata) }
+            }
     }
 
     private func whileActive<Item>(_ item: Binding<Item?>) -> Binding<Item?> {

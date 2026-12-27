@@ -26,7 +26,8 @@ enum AppTab: String, CaseIterable, Identifiable {
 enum SourceRoute: Hashable {
     case list
     case source(URL)
-    case app(source: URL, id: String)
+    /// `place` tells the rows apart that one screen can have for the same app, so the zoom starts at the right one.
+    case app(source: URL, id: String, place: String = "")
 }
 
 struct PickedFile {
@@ -63,15 +64,19 @@ final class AppModel {
     let signing: SigningSession
     let installing: InstallSession
     let appStore = AppStoreListings()
+    let selfUpdater: SelfUpdater
 
     var tab = AppTab.home
-    var searchPath: [SourceRoute] = []
-    var updatesPath: [String] = []
     var showsSigning = false
+    /// The signed app whose install screen is open. Not in the button that opens it, which can disappear
+    /// when the installation ends and would close the screen.
+    var installRecord: SigningRecord?
     var pendingCertificate: PendingCertificate?
     var pendingSource: PendingSource?
     var notice: Notice?
     private(set) var isImporting = false
+
+    static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
 
     static let osVersion: AppVersion = {
         let version = ProcessInfo.processInfo.operatingSystemVersion
@@ -85,6 +90,7 @@ final class AppModel {
         library = LibraryManager(layout: layout)
         dylibs = DylibManager(layout: layout)
         sources = SourceManager(layout: layout, loader: loader)
+        selfUpdater = SelfUpdater(version: Self.version, osVersion: Self.osVersion, loader: loader)
         downloads = DownloadCenter(library: library)
         signing = SigningSession(certificates: certificates, profiles: profiles, library: library, dylibs: dylibs)
         installing = InstallSession(library: library)
@@ -96,10 +102,20 @@ final class AppModel {
         UpdateFinder.find(library: library.apps, sources: sources.sources, catalogs: sources.catalogs, osVersion: Self.osVersion)
     }
 
+    /// Refreshes the sources and looks for a newer RaySign.
+    func checkForUpdates() async {
+        async let sources: Void = sources.refreshAll()
+        async let raySign: Void = selfUpdater.check()
+        _ = await (sources, raySign)
+    }
+
+    /// Whether there is a signed file to install.
+    func canInstall(_ record: SigningRecord) -> Bool { record.isSigned && library.signedIPA(for: record) != nil }
+
     /// The newest signed copy that iOS would still accept, so the app doesn't have to be signed again.
     func installable(_ app: LibraryApp) -> SigningRecord? {
         app.history.first { record in
-            record.isSigned && library.signedIPA(for: record) != nil
+            canInstall(record)
                 && profiles.profiles.first { $0.id == record.configuration.profileID }?.isExpired() != true
         }
     }
@@ -224,27 +240,37 @@ final class AppModel {
 
     // MARK: Navigation
 
-    /// Opens the signing screen with the choices in `configuration`, or those used for this app last time.
+    /// Opens the signing screen with the choices in `configuration`, or those used last time for this app or another version of it.
     func startSigning(_ app: LibraryApp, configuration: SigningConfiguration? = nil) {
-        signing.select(app, configuration: configuration ?? app.lastConfiguration)
+        signing.select(app, configuration: configuration ?? app.lastConfiguration ?? previousConfiguration(app))
         showsSigning = true
     }
 
     /// Downloads the app and signs it with the choices of the last time. The signing screen waits for the user
     /// when one of them is gone, such as the certificate, or doesn't work any more.
     func resign(_ app: LibraryApp, from redownload: Redownload) {
-        downloads.start(redownload.url, app: redownload.app, source: redownload.source, restoring: app.id) { [self] restored in
-            // Its page now has the button to sign it, so nothing the user is doing has to be interrupted.
-            guard !showsSigning, !signing.isRunning else { return }
-            startSigning(restored, configuration: app.lastConfiguration)
-            if let last = app.lastConfiguration, signing.matches(last) {
-                signing.start(requiresAuthentication: UserDefaults.standard.bool(forKey: Preference.requiresAuthentication))
-            }
-        }
+        downloads.start(redownload.url, app: redownload.app, source: redownload.source, restoring: app.id) { [self] in sign($0, like: app.lastConfiguration) }
     }
 
-    func showInSearch(source: URL, app: String) {
-        searchPath = [.app(source: source, id: app)]
-        tab = .search
+    /// Downloads the newer version and signs it like the version before. Until it is signed, the updates page lists it.
+    func update(_ listed: ListedApp, to version: SourceVersion) {
+        guard let url = version.downloadURL else { return }
+        downloads.start(url, app: listed.app, source: listed.source) { [self] in signUpdate($0) }
+    }
+
+    func signUpdate(_ app: LibraryApp) { sign(app, like: previousConfiguration(app)) }
+
+    /// How another version of the app was signed last.
+    private func previousConfiguration(_ app: LibraryApp) -> SigningConfiguration? {
+        library.history.first { $0.app.metadata.bundleIdentifier == app.metadata.bundleIdentifier && $0.record.signedApp != nil }?.record.configuration
+    }
+
+    private func sign(_ app: LibraryApp, like last: SigningConfiguration?) {
+        // Another screen now has the button to sign it, so nothing the user is doing has to be interrupted.
+        guard !showsSigning, installRecord == nil, !signing.isRunning else { return }
+        startSigning(app, configuration: last)
+        if let last, signing.matches(last) {
+            signing.start(requiresAuthentication: UserDefaults.standard.bool(forKey: Preference.requiresAuthentication))
+        }
     }
 }

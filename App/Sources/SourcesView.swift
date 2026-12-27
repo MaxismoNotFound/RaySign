@@ -52,8 +52,8 @@ extension View {
         navigationDestination(for: SourceRoute.self) { route in
             switch route {
             case .list: SourcesView()
-            case .source(let url): SourceDetailView(url: url)
-            case .app(let source, let id): SourceAppView(source: source, id: id).zooms(from: route)
+            case .source(let url): SourceDetailView(url: url).zooms(from: route)
+            case .app(let source, let id, _): SourceAppView(source: source, id: id).zooms(from: route)
             }
         }
     }
@@ -75,6 +75,7 @@ private struct SourceRow: View {
                 }
                 if model.sources.refreshing.contains(source.url) { Spacer(); ProgressView() }
             }
+            .zoomSource(SourceRoute.source(source.url))
         }
         .contextMenu {
             Button("Refresh", systemImage: "arrow.clockwise") { Task { await model.sources.refresh(source.url) } }
@@ -93,13 +94,16 @@ struct SourceAppRow: View {
     @AppStorage(Preference.showsDescriptions) private var showsDescriptions = false
     let app: SourceApp
     let source: SourceRecord
+    var place = ""
 
     var body: some View {
-        NavigationLink(value: SourceRoute.app(source: source.url, id: app.id)) {
+        let route = SourceRoute.app(source: source.url, id: app.id, place: place)
+        NavigationLink(value: route) {
             AppRow(icon: app.iconURL, title: app.name) {
                 Text(app.tagline).lineLimit(2)
                 if showsDescriptions, let summary = app.summary { Text(summary).font(.footnote).lineLimit(3) }
             }
+            .zoomSource(route)
         }
     }
 }

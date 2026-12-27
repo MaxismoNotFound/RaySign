@@ -52,35 +52,60 @@ struct SigningResultView: View {
     @Environment(AppModel.self) private var model
     @AppStorage(Preference.installsAfterSigning) private var installsAfterSigning = false
     let record: SigningRecord
+    @State private var installs = false
 
     var body: some View {
-        List {
-            if let app = record.signedApp {
-                Section {
-                    RayDial(value: 1, tint: .green) {
-                        VStack(spacing: Space.tiny) {
-                            Image(systemName: "checkmark.seal.fill").font(.largeTitle).foregroundStyle(.green).bouncesOnAppear()
-                            Text(record.isSigned ? "Signed and verified" : "Modified, not signed").font(.title2.weight(.semibold)).accessibilityIdentifier("signing-result")
-                            Text(app.metadata.name).foregroundStyle(.secondary)
+        ScrollViewReader { list in
+            List {
+                if let app = record.signedApp {
+                    Section {
+                        Group {
+                            if installs {
+                                VStack(spacing: Space.large) {
+                                    InstallStatus(record: record, app: app.metadata)
+                                    InstallActions(record: record, app: app.metadata)
+                                }
+                            } else {
+                                RayDial(value: 1, tint: .green) {
+                                    VStack(spacing: Space.tiny) {
+                                        Image(systemName: "checkmark.seal.fill").font(.largeTitle).foregroundStyle(.green).bouncesOnAppear()
+                                        Text(record.isSigned ? "Signed and verified" : "Modified, not signed").font(.title2.weight(.semibold)).accessibilityIdentifier("signing-result")
+                                        Text(app.metadata.name).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
                         }
+                        .frame(maxWidth: 340).frame(maxWidth: .infinity)
+                        .id("status")
                     }
-                    .frame(maxWidth: 340).frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
+                    Group {
+                        if installs { Section { InstallDetails() } footer: { InstallNote() } }
+                        Section { ExportButton(record: record) }
+                        SignedAppFacts(app: app)
+                    }
+                    .blurredRows()
                 }
-                .listRowBackground(Color.clear)
-                Group {
-                    Section { ExportButton(record: record) }
-                    SignedAppFacts(app: app)
+            }
+            .animates(installs)
+            .animates(model.installing.state)
+            .floatingBar {
+                HStack(spacing: Space.medium) {
+                    Button("Done") { model.signing.reset(); model.showsSigning = false }.secondaryActionStyle()
+                    if !installs { InstallButton(record: record, fillsWidth: true, action: install).primaryActionStyle() }
                 }
-                .blurredRows()
+                .controlSize(.large)
             }
+            .onChange(of: installs) { withAnimation { list.scrollTo("status", anchor: .top) } }
         }
-        .floatingBar {
-            HStack(spacing: Space.medium) {
-                Button("Done") { model.signing.reset(); model.showsSigning = false }.secondaryActionStyle()
-                InstallButton(record: record, fillsWidth: true, opensAtOnce: installsAfterSigning).primaryActionStyle()
-            }
-            .controlSize(.large)
-        }
+        // On the list and not in its rows, which come and go while scrolling.
+        .onAppear { if installsAfterSigning, !installs, model.canInstall(record) { install() } }
+        .onDisappear { if installs { model.installing.screenClosed() } }
+    }
+
+    private func install() {
+        installs = true
+        model.installing.start(record)
     }
 }
 

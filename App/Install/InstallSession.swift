@@ -28,6 +28,8 @@ final class InstallSession {
     private(set) var log: [String] = []
     /// iOS had time to start, but hasn't asked RaySign for the app.
     private(set) var isTakingLong = false
+    /// The app is RaySign itself. iOS doesn't replace an app while it runs, so RaySign closes once iOS has all of it.
+    private(set) var replacesRaySign = false
 
     private var record: SigningRecord?
     private var appID: UUID?
@@ -50,6 +52,7 @@ final class InstallSession {
         end(cleansUp: app.id != appID)
         self.record = record
         appID = app.id
+        replacesRaySign = signed.metadata.bundleIdentifier == Bundle.main.bundleIdentifier
         state = .preparing
         log = []
         attempt += 1
@@ -71,7 +74,9 @@ final class InstallSession {
                 let isAccepted = await UIApplication.shared.open(new.installerURL)
                 note(isAccepted ? "iOS was asked to install" : "iOS refused to open its installer", attempt)
                 try await waitUntilInstalled(signed.metadata.bundleIdentifier)
-                if isHandedOver { end(cleansUp: true) } else { fail("iOS stopped asking for the app. The details show how far it got.") }
+                guard isHandedOver else { return fail("iOS stopped asking for the app. The details show how far it got.") }
+                end(cleansUp: true)
+                if replacesRaySign { quit() }
             } catch {
                 if !Task.isCancelled { fail(error.localizedDescription) }
             }
@@ -93,6 +98,11 @@ final class InstallSession {
         var progress = SystemInstallProgress()
         while true {
             try await Task.sleep(for: .seconds(0.5))
+            if replacesRaySign, isHandedOver {
+                // iOS may read a part again after the last one.
+                if Date().timeIntervalSince(lastActivity) > 3 { return }
+                continue
+            }
             let fraction = await SystemApps.installProgress(bundleIdentifier)
             try Task.checkCancellation()
             // Pauses while iOS still fetches the app say nothing about the end of the installation. Its reports
@@ -119,6 +129,13 @@ final class InstallSession {
                 return
             }
         }
+    }
+
+    private func quit() {
+        // Goes to the Home Screen first, as a sudden end looks like a crash. Apple has no public way to do it.
+        let suspend = NSSelectorFromString("suspend")
+        if UIApplication.shared.responds(to: suspend) { UIApplication.shared.perform(suspend) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { exit(0) }
     }
 
     private func advance(to sent: Double, _ attempt: Int) {

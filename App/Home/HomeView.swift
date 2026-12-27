@@ -35,7 +35,6 @@ struct HomeView: View {
                 seed = .random(in: 0 ... .max)
             }
             .sourceDestinations()
-            .navigationDestination(for: String.self) { UpdateDetailView(id: $0) }
             .animates(model.updates.updates.map(\.id))
             .animates(model.library.history.map(\.record.id))
         }

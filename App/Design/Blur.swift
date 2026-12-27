@@ -23,8 +23,8 @@ extension View {
         environment(nil as Backdrop?).environment(\.isInBlurredSheet, true).presentationBackground(.thinMaterial)
     }
 
-    /// Lets this picture shine through behind its screen.
-    func shines(_ image: Image) -> some View { modifier(Shines(image: image)) }
+    /// Lets this picture shine through behind its screen, once there is one.
+    func shines(_ image: UIImage?) -> some View { modifier(Shines(image: image)) }
 }
 
 /// The surface of rows and cards. The color keeps them visible where nothing shines behind them.
@@ -50,7 +50,7 @@ private extension EnvironmentValues {
 private final class Backdrop {
     struct Light: Identifiable, Equatable {
         let id: ObjectIdentifier
-        let image: Image
+        let image: UIImage
         /// Relative to the glow.
         let frame: CGRect
         let opacity: Double
@@ -71,15 +71,15 @@ private final class Backdrop {
 
 private struct Shines: ViewModifier {
     @Environment(Backdrop.self) private var backdrop: Backdrop?
-    let image: Image
+    let image: UIImage?
 
     func body(content: Content) -> some View {
-        content.background { if let backdrop { MarkerView(image: image, backdrop: backdrop) } }
+        content.background { if let backdrop, let image { MarkerView(image: image, backdrop: backdrop) } }
     }
 }
 
 private struct MarkerView: UIViewRepresentable {
-    let image: Image
+    let image: UIImage
     let backdrop: Backdrop
 
     func makeUIView(context: Context) -> Marker { Marker(image: image, backdrop: backdrop) }
@@ -88,11 +88,11 @@ private struct MarkerView: UIViewRepresentable {
 
 /// An invisible view behind a picture, which tells where the picture is.
 private final class Marker: UIView {
-    var image: Image
+    var image: UIImage
     private let backdrop: Backdrop
     private var opacity = 0.0
 
-    init(image: Image, backdrop: Backdrop) {
+    init(image: UIImage, backdrop: Backdrop) {
         self.image = image
         self.backdrop = backdrop
         super.init(frame: .zero)
@@ -112,11 +112,16 @@ private final class Marker: UIView {
     func light(in glow: UIView, isMoving: Bool) -> Backdrop.Light? {
         guard let layer = layer.presentation(), let target = glow.layer.presentation() else { return nil }
         let frame = layer.convert(layer.bounds, to: target)
-        guard !frame.isEmpty, target.bounds.insetBy(dx: -Glow.reach * 2, dy: -Glow.reach * 2).intersects(frame) else { return nil }
+        guard !frame.isEmpty, target.bounds.intersects(frame) else { return nil }
         // iOS hides the view that a page zooms out of and back into, until about a second after the zoom
         // looks finished. Its light must not go out that long, so during a transition none gets weaker.
         opacity = max(isMoving ? opacity : 0, shownOpacity(in: glow))
-        return opacity < 0.01 ? nil : .init(id: ObjectIdentifier(self), image: image, frame: frame, opacity: opacity)
+        // A list drops a row as soon as it leaves the screen, but its light reaches back onto it. So the light
+        // fades with the part of the picture that is on the screen, and is out by then.
+        let shown = target.bounds.intersection(frame)
+        let share = shown.isNull ? 0 : shown.width * shown.height / (min(frame.width, target.bounds.width) * min(frame.height, target.bounds.height))
+        let strength = opacity * share
+        return strength < 0.01 ? nil : .init(id: ObjectIdentifier(self), image: image, frame: frame, opacity: strength)
     }
 
     private func shownOpacity(in glow: UIView) -> Double {
@@ -197,7 +202,7 @@ private struct Glow: View {
             FrameClock(backdrop: backdrop)
             ZStack {
                 ForEach(backdrop.lights) { light in
-                    light.image.resizable()
+                    Image(uiImage: light.image).resizable()
                         .frame(width: light.frame.width + 2 * Self.reach, height: light.frame.height + 2 * Self.reach)
                         .position(x: light.frame.midX, y: light.frame.midY)
                         .opacity(light.opacity)

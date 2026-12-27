@@ -13,15 +13,23 @@ It is written in Swift and SwiftUI for iOS 17 and later, and uses Liquid Glass o
 - **Installs what it signed**, through iOS's own installer and without a VPN, computer or setup. It [needs the internet](docs/INSTALLING.md) and isn't confirmed on a real device yet. A signed app can be installed again without signing it again.
 - **Handles bundle identifiers:** apps keep their own unless the profile allows only a certain group, and it offers [PPQ Protection](docs/INSTALLING.md#ppq-protection).
 - **Keeps several certificates**, each with its provisioning profile and a nickname if you like. Private keys and passwords stay in the Keychain on the device.
-- **Browses AltStore sources**, with suggestions on Home, a search across all of them, app details, versions, screenshots, permissions and IPA downloads.
-- **Lists newer versions** for apps in your library. This is information only: nothing is updated automatically.
+- **Browses AltStore sources**, with suggestions on Home, a search across all of them that shows each app once, a menu to choose the source and version, app details, versions, screenshots, permissions and IPA downloads.
+- **Updates apps** in your library: one button downloads the newer version and signs it like the one before, and iOS asks before installing it. You can choose which source an app's updates come from. Nothing is updated automatically.
 - **Remembers your library**, with signing history and reusable configurations, and deletes IPA files after signing if you want.
 
 You need a certificate and a profile issued by Apple. Only sign apps you have the right to modify and distribute.
 
-## Get a build
+## Get RaySign
 
-Build it on your PC with `Scripts/xtool-build.sh`, as described in [docs/BUILDING.md](docs/BUILDING.md).
+Add this source to AltStore, SideStore, Feather or another signer that reads AltStore sources:
+
+```
+https://raw.githubusercontent.com/MaxismoNotFound/RaySign/main/altsource.json
+```
+
+The IPA files are also under [Releases](https://github.com/MaxismoNotFound/RaySign/releases), unsigned. RaySign tells you about new versions in **Updates** and in **Settings**, **About**.
+
+To build it yourself, run `Scripts/xtool-build.sh` on your PC, as described in [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Find your way around
 
@@ -31,6 +39,7 @@ Build it on your PC with `Scripts/xtool-build.sh`, as described in [docs/BUILDIN
 | `RaySignKit/` | Signing, archives, certificates, profiles, sources, updates, library |
 | `Scripts/` | The xtool setup and build, and the ElleKit build |
 | `Package.swift`, `xtool.yml` | Project definition for xtool |
+| `altsource.json` | The source that signers and RaySign itself read to find new versions |
 | `project.yml` | Project definition for Xcode on a Mac, through XcodeGen |
 
 - [Technical assessment](docs/ASSESSMENT.md): what was learned from Feather, Quill and Zsign

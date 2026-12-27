@@ -72,6 +72,8 @@ final class SigningSession {
         appID = app.id
         options = configuration?.options ?? Preference.signingDefaults
         options.ppqSuffix = nil
+        // iOS replaces this RaySign only with one that has the same identifier, and a signer may have changed it.
+        if configuration == nil, app.metadata.bundleIdentifier == SelfUpdater.bundleIdentifier { options.bundleIdentifier = Bundle.main.bundleIdentifier }
         for name in options.dylibs ?? [] where !dylibs.names.contains(name) { setDylib(name, isUsed: false) }
         if let configuration, certificates.records.contains(where: { $0.id == configuration.certificateID }) {
             certificateID = configuration.certificateID

@@ -32,7 +32,7 @@ struct SettingsView: View {
                             LabeledContent { Text(model.sources.sources.count, format: .number) } label: { Label("Sources", systemImage: "square.stack.3d.up") }
                         }
                         Toggle(isOn: $refreshesOnLaunch) { Label("Refresh sources when RaySign opens", systemImage: "arrow.clockwise") }
-                    } header: { Text("Sources") } footer: { Text("Only catalogs are refreshed. Apps are never downloaded or updated automatically.") }
+                    } header: { Text("Sources") } footer: { Text("Also looks for a new version of RaySign. Only catalogs are refreshed: apps are never downloaded or updated automatically.") }
                     Section {
                         Toggle(isOn: Binding(get: { requiresAuthentication }, set: setAuthentication)) {
                             Label("Require \(Self.biometryName) to sign", systemImage: "lock.shield")
@@ -50,6 +50,7 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .sourceDestinations()
         }
+        .zoomScope()
     }
 
     /// Both directions need the device owner, so nobody else can switch the protection off.

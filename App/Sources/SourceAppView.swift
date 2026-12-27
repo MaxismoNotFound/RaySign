@@ -6,17 +6,20 @@ struct SourceAppView: View {
     @Environment(AppModel.self) private var model
     let source: URL
     let id: String
+    @State private var chosen: (source: URL, version: SourceVersion)?
 
     var body: some View {
-        if let record = model.sources.sources.first(where: { $0.url == source }),
-           let app = model.sources.catalogs[source]?.apps.first(where: { $0.id == id }) {
-            let latest = app.latest(for: AppModel.osVersion), listing = model.appStore[app.bundleIdentifier]
+        let offers = model.sources.offers(of: id)
+        // What was chosen may be gone after a refresh.
+        if let listed = offers.first(where: { $0.source.url == chosen?.source }) ?? offers.first(where: { $0.source.url == source }) {
+            let app = listed.app, record = listed.source
+            let latest = app.versions.first { $0 == chosen?.version } ?? app.latest(for: AppModel.osVersion), listing = model.appStore[app.bundleIdentifier]
             // The App Store's are more complete than those of most sources.
             let screenshots = listing.map(\.screenshots).flatMap { $0.isEmpty ? nil : $0 } ?? app.screenshots
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.large) {
-                    if let banner = listing?.banner { AppStoreBanner(url: banner).clipShape(.rect(cornerRadius: 24)).padding(.horizontal, Space.large) }
-                    header(app, record, latest)
+                    if let banner = listing?.banner { AppStoreHero(url: banner) }
+                    header(listed, offers, latest)
                     Highlights(app: app, version: latest, listing: listing)
                     whatsNew(app, record, latest)
                     if !screenshots.isEmpty { Screenshots(urls: screenshots) }
@@ -25,23 +28,29 @@ struct SourceAppView: View {
                     information(app, record, latest)
                     permissions(app)
                 }
-                .padding(.vertical, Space.large)
+                .padding(.top, listing?.banner == nil ? Space.large : 0)
+                .padding(.bottom, Space.large)
             }
+            .ignoresSafeArea(edges: listing?.banner == nil ? [] : .top)
             .blurredScreen()
             .animates(listing)
             .task { model.appStore.load(app.bundleIdentifier) }
             .navigationTitle(app.name)
             .navigationBarTitleDisplayMode(.inline)
+            // The title would cover the banner, and the name is right below it.
+            .toolbar { if listing?.banner != nil { ToolbarItem(placement: .principal) { Text(verbatim: "") } } }
         } else {
             ContentUnavailableView("No longer listed", systemImage: "app.dashed", description: Text("The source was removed or no longer offers this app."))
         }
     }
 
-    private func header(_ app: SourceApp, _ source: SourceRecord, _ latest: SourceVersion?) -> some View {
-        VStack(alignment: .leading, spacing: Space.medium) {
+    private func header(_ listed: ListedApp, _ offers: [ListedApp], _ latest: SourceVersion?) -> some View {
+        let app = listed.app
+        return VStack(alignment: .leading, spacing: Space.medium) {
             AppHeader(icon: app.iconURL, title: app.name, subtitle: app.tagline) {
-                GetButton(listed: ListedApp(source: source, app: app))
+                OfferButton(listed: listed, version: latest)
             }
+            OfferMenu(offers: offers, listed: listed, version: latest) { chosen = ($0, $1) }
             if let problem = problem(app, latest) { Text(problem).font(.subheadline).foregroundStyle(.secondary) }
         }
         .padding(.horizontal, Space.large)
@@ -84,8 +93,9 @@ struct SourceAppView: View {
     }
 
     private func information(_ app: SourceApp, _ source: SourceRecord, _ latest: SourceVersion?) -> some View {
+        let recorded = model.library.apps.first { $0.metadata.bundleIdentifier == id }
         let facts: [(label: String, value: String?)] = [
-            ("Source", source.name), ("Developer", app.developer), ("Size", latest?.size?.fileSize), ("Category", app.category?.capitalized),
+            ("In your library", recorded?.metadata.versionText), ("Source", source.name), ("Developer", app.developer), ("Size", latest?.size?.fileSize), ("Category", app.category?.capitalized),
             ("Compatibility", latest?.minimumOSVersion.map { "iOS \($0) or later" }), ("Bundle identifier", app.bundleIdentifier)
         ]
         return PageSection("Information") {
@@ -114,6 +124,62 @@ struct SourceAppView: View {
                 ForEach(app.entitlements, id: \.self) { Text($0).font(.footnote.monospaced()) }
             }
         }
+    }
+}
+
+/// Chooses the source and the version that the page offers, and the source of the app's updates. On every app's page,
+/// also when there is only one choice.
+struct OfferMenu: View {
+    @Environment(AppModel.self) private var model
+    let offers: [ListedApp]
+    let listed: ListedApp
+    let version: SourceVersion?
+    let choose: (URL, SourceVersion) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.small) {
+            menu
+            if offers.count > 1, let preferred = offers.first(where: { $0.source.isPreferred(for: listed.app.bundleIdentifier) }) {
+                Label("Updates come only from \(preferred.source.name).", systemImage: "star.fill").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var menu: some View {
+        let current = [listed.source.name, version?.version].compactMap { $0 }.joined(separator: " · ")
+        return Menu {
+            ForEach(offers) { offer in
+                Menu {
+                    ForEach(Array(offer.app.versions.enumerated()), id: \.offset) { _, offered in
+                        Button { choose(offer.source.url, offered) } label: {
+                            if offer.id == listed.id, offered == version { Label(offered.version, systemImage: "checkmark") } else { Text(offered.version) }
+                        }
+                        .disabled(!offered.supports(osVersion: AppModel.osVersion))
+                    }
+                } label: {
+                    Text(offer.source.name)
+                    Text(offer.app.latest(for: AppModel.osVersion)?.version ?? "Nothing for this version of iOS")
+                }
+            }
+            if offers.count > 1 {
+                Toggle("Prefer \(listed.source.name) for updates", systemImage: "star", isOn: Binding(get: { listed.source.isPreferred(for: listed.app.bundleIdentifier) }, set: prefer))
+            }
+        } label: {
+            HStack(spacing: Space.small) {
+                Text(current).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.caption)
+            }
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
+        .font(.subheadline.weight(.medium))
+        .accessibilityLabel("Source and version")
+        .accessibilityValue(current)
+    }
+
+    private func prefer(_ isOn: Bool) {
+        do { try model.sources.prefer(isOn ? listed.source.url : nil, for: listed.app.bundleIdentifier) } catch { model.report("The preferred source wasn't saved", error) }
     }
 }
 
@@ -191,7 +257,8 @@ struct ExpandableText: View {
         let isCut = !isExpanded && (text.count > 200 || text.filter(\.isNewline).count > 3)
         VStack(alignment: .leading, spacing: Space.tiny) {
             Text(text).lineLimit(isCut ? 4 : nil).textSelection(.enabled)
-            if isCut { Button("more") { isExpanded = true } }
+            // In a list, the whole row would be the button otherwise.
+            if isCut { Button("more") { isExpanded = true }.buttonStyle(.borderless) }
         }
         .animates(isExpanded)
     }

@@ -4,6 +4,8 @@ Tap **Install** after signing, or on the app's page in the library, and confirm 
 
 The percentage counts twice: first while RaySign hands the app to iOS, then while iOS installs it. The second one comes from iOS, through a function that Apple doesn't document. It stays at 0 until iOS reports something. If there is no news for a minute, RaySign says that iOS has the app, and its icon on the Home Screen shows the rest.
 
+After signing, the same page shows the installation.
+
 With **Install after signing**, under **Signing options** in the settings, the installation starts by itself as soon as an app is signed. iOS still asks. An app that was only modified, not signed, can't be installed, so RaySign offers just the export.
 
 An app that is already signed doesn't need signing again: its page in the library, and the menu when you hold it in the list, offer **Install** as long as the signed IPA is there and its profile is valid.
@@ -18,6 +20,7 @@ RaySign opens the installer itself, without a Safari page. An earlier version th
   - Lines with `app.ipa`, but no "Sent" line for the whole size: the download broke off.
   - Everything was sent: iOS has the app and refused it. See the next points about the profile.
 - **RaySign can't reach the install service:** check the internet connection. A VPN or ad blocker may block `api.palera.in`.
+- **RaySign installs itself and nothing happens after the question:** go to the Home Screen, but don't close RaySign in the app switcher.
 - **iOS says that the app can't be installed:** the profile must allow your device.
   - A Development or Ad Hoc profile must include the device. Development apps also need Developer Mode, in **Settings**, **Privacy & Security**.
   - An app signed with an enterprise certificate must be trusted in **Settings**, **General**, **VPN & Device Management**.
@@ -35,6 +38,8 @@ iOS installs an app from outside the App Store in two steps. It first reads a sh
 - **The app** may come from the device. RaySign runs a small web server that only the device itself can reach, under a random address, during the installation.
 
 iOS suspends an app soon after you leave it, which would stop the download from RaySign. RaySign therefore plays silence while an installation is under way. It stops when iOS has finished, a minute after the last news from it, or after five minutes without a request.
+
+**RaySign itself** needs one more step. iOS doesn't replace an app while it runs: the new version waits at 0 until the old one is closed. RaySign can't close at once, because iOS downloads the new version from it. So it closes by itself three seconds after iOS has all of it. Older iOS versions closed the app themselves, and iOS 26 stopped doing so, as [a developer reports to Apple](https://developer.apple.com/forums/thread/847091). Sentry's updater and other signers that install themselves close too. This hasn't been tried on a device yet.
 
 So the app never leaves the device. The service receives its name, bundle identifier and version, and sees your IP address like any website.
 

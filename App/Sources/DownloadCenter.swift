@@ -101,9 +101,11 @@ struct DownloadButton: View {
 struct GetButton: View {
     @Environment(AppModel.self) private var model
     let listed: ListedApp
+    /// Nil for the latest one.
+    var version: SourceVersion?
 
     var body: some View {
-        if let url = listed.app.latest(for: AppModel.osVersion)?.downloadURL {
+        if let url = (version ?? listed.app.latest(for: AppModel.osVersion))?.downloadURL {
             DownloadControl(url: url, name: listed.app.name) {
                 model.downloads.start(url, app: listed.app, source: listed.source)
             } idle: { start in
@@ -128,6 +130,38 @@ struct ResignButton: View {
             model.resign(app, from: redownload)
         } idle: { start in
             Button("Resign", action: start).disabled(app.isEncrypted).accessibilityLabel("Download and sign \(app.metadata.name) again")
+        }
+    }
+}
+
+/// Downloads the newer version, and signs it like the one before.
+struct UpdateButton: View {
+    @Environment(AppModel.self) private var model
+    let listed: ListedApp
+    let version: SourceVersion
+
+    var body: some View {
+        if let url = version.downloadURL {
+            DownloadControl(url: url, name: listed.app.name) {
+                model.update(listed, to: version)
+            } idle: { start in
+                Button("Update", action: start).accessibilityLabel("Update \(listed.app.name)")
+            }
+        }
+    }
+}
+
+/// `UpdateButton` for a version newer than the one in the library, and `GetButton` for any other.
+struct OfferButton: View {
+    @Environment(AppModel.self) private var model
+    let listed: ListedApp
+    let version: SourceVersion?
+
+    var body: some View {
+        if let version, UpdateFinder.isUpdate(version, of: listed.app.bundleIdentifier, in: model.library.apps) {
+            UpdateButton(listed: listed, version: version)
+        } else {
+            GetButton(listed: listed, version: version)
         }
     }
 }

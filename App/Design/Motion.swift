@@ -5,8 +5,9 @@ extension View {
     /// Animates every change that comes with a new `value`, such as rows that appear or move.
     func animates(_ value: some Equatable) -> some View { modifier(Animates(value: value)) }
 
-    /// Rises into place when it first appears, later for a higher `index`.
-    func entrance(_ index: Int = 0) -> some View { modifier(Entrance(index: index)) }
+    /// Rises into place when it first appears, later for a higher `index`. Rows of lazy containers forget that they
+    /// did, so these need `isNew`.
+    func entrance(_ index: Int = 0, isNew: Bool = true) -> some View { modifier(Entrance(index: index, isNew: isNew)) }
 
     /// Lets the symbols inside bounce once when they appear.
     func bouncesOnAppear() -> some View { modifier(BouncesOnAppear()) }
@@ -46,15 +47,17 @@ private struct Animates<Value: Equatable>: ViewModifier {
 private struct Entrance: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let index: Int
-    @State private var isShown = false
+    let isNew: Bool
+    @State private var hasAppeared = false
 
     func body(content: Content) -> some View {
+        let isShown = hasAppeared || !isNew
         content
             .opacity(isShown ? 1 : 0)
             .offset(y: isShown || reduceMotion ? 0 : 24)
             .scaleEffect(isShown || reduceMotion ? 1 : 0.96)
             .onAppear {
-                withAnimation(.spring(duration: 0.55, bounce: 0.25).delay(Double(min(index, 6)) * 0.07)) { isShown = true }
+                withAnimation(.spring(duration: 0.55, bounce: 0.25).delay(Double(min(index, 6)) * 0.07)) { hasAppeared = true }
             }
     }
 }

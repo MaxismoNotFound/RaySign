@@ -24,7 +24,7 @@ struct SourceDetailView: View {
                         let apps = search.isEmpty ? catalog.apps : matches ?? []
                         let featured = search.isEmpty ? catalog.featured.compactMap { id in catalog.apps.first { $0.id == id } } : []
                         if !featured.isEmpty {
-                            Section("Featured") { ForEach(featured) { SourceAppRow(app: $0, source: source) } }
+                            Section("Featured") { ForEach(featured) { SourceAppRow(app: $0, source: source, place: "featured") } }
                         }
                         Section("Apps") {
                             if apps.isEmpty, search.isEmpty || matches != nil { Text(search.isEmpty ? "This source lists no apps." : "No matching apps.").foregroundStyle(.secondary) }

@@ -6,6 +6,7 @@ struct LibraryAppView: View {
     @Environment(\.dismiss) private var dismiss
     let id: UUID
     @State private var asksRemoval = false
+    @State private var chosen: (source: URL, version: SourceVersion)?
 
     var body: some View {
         if let app = model.library.app(id) {
@@ -14,7 +15,8 @@ struct LibraryAppView: View {
             let redownload = hasFiles ? nil : Result { try Redownload.find(app, sources: model.sources.sources, catalogs: model.sources.catalogs) }
             List {
                 Section {
-                    if let banner = listing?.banner { AppStoreBanner(url: banner).clipShape(.rect(cornerRadius: 24)).padding(.bottom, Space.large) }
+                    // The negative sides undo the margins of the list.
+                    if let banner = listing?.banner { AppStoreHero(url: banner).listRowInsets(EdgeInsets(top: 0, leading: -20, bottom: 0, trailing: -20)) }
                     AppHeader(icon: model.library.icon(for: app), title: app.metadata.name, subtitle: app.metadata.versionText) {
                         if let record = model.installable(app) {
                             InstallButton(record: record)
@@ -24,6 +26,7 @@ struct LibraryAppView: View {
                             ResignButton(app: app, redownload: redownload)
                         }
                     }
+                    offers(app)
                     if case .failure(let problem) = redownload {
                         Text(problem.localizedDescription).font(.subheadline).foregroundStyle(.secondary).padding(.top, Space.medium)
                     }
@@ -66,15 +69,38 @@ struct LibraryAppView: View {
                 }
                 .blurredRows()
             }
+            // With a banner, the list starts at the very top of the screen.
+            .contentMargins(.top, listing?.banner == nil ? nil : 0, for: .scrollContent)
+            .ignoresSafeArea(edges: listing?.banner == nil ? [] : .top)
             .blurredScreen()
             .animates(app.history.map(\.id))
             .animates(listing)
             .task { model.appStore.load(app.metadata.bundleIdentifier) }
             .navigationTitle(app.metadata.name)
             .navigationBarTitleDisplayMode(.inline)
+            // The title would cover the banner, and the name is right below it.
+            .toolbar { if listing?.banner != nil { ToolbarItem(placement: .principal) { Text(verbatim: "") } } }
             .confirmsRemoval(of: app, isPresented: $asksRemoval) { dismiss() }
         } else {
             ContentUnavailableView("Not in your library", systemImage: "books.vertical")
+        }
+    }
+
+    /// Starts at the version in the library. Choosing another one offers to download it.
+    @ViewBuilder private func offers(_ app: LibraryApp) -> some View {
+        let offers = model.sources.offers(of: app.metadata.bundleIdentifier)
+        let picked = offers.first { $0.source.url == chosen?.source }
+        if let listed = picked ?? offers.first(where: { $0.source.url == app.origin?.sourceURL }) ?? offers.first {
+            let version = listed.app.versions.first { picked == nil ? $0.version == app.metadata.version : $0 == chosen?.version }
+            HStack(alignment: .top, spacing: Space.medium) {
+                OfferMenu(offers: offers, listed: listed, version: version) { chosen = ($0, $1) }
+                Spacer(minLength: 0)
+                if let version, picked != nil {
+                    if version.downloadURL == nil { Text("No direct download").font(.footnote).foregroundStyle(.secondary) }
+                    OfferButton(listed: listed, version: version).buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(.top, Space.medium)
         }
     }
 

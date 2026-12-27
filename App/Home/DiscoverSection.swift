@@ -5,6 +5,8 @@ import SwiftUI
 struct DiscoverSection: View {
     @Environment(AppModel.self) private var model
     let seed: Int
+    /// The cards of this seed have risen into place, and must not do it again when they scroll back.
+    @State private var dealtSeed: Int?
 
     var body: some View {
         let apps = model.sources.discover(10, seed: seed, osVersion: AppModel.osVersion)
@@ -13,11 +15,14 @@ struct DiscoverSection: View {
                 ScrollView(.horizontal) {
                     // Lazy, so only the screenshots that show are in memory.
                     LazyHStack(spacing: Space.small) {
-                        ForEach(Array(apps.enumerated()), id: \.element.id) { index, listed in DiscoverCard(listed: listed).recedesAtEdges().entrance(index) }
+                        ForEach(Array(apps.enumerated()), id: \.element.id) { index, listed in
+                            DiscoverCard(listed: listed).recedesAtEdges().entrance(index, isNew: dealtSeed != seed)
+                        }
                     }
                         .scrollTargetLayout()
                         .frame(height: DiscoverCard.height)
                 }
+                .task(id: seed) { dealtSeed = seed }
                 .scrollTargetBehavior(.viewAligned)
                 .scrollIndicators(.hidden)
                 .scrollClipDisabled()
@@ -83,7 +88,7 @@ private struct DiscoverCard: View {
     /// The App Store's banner above some screenshots, only a screenshot, or the icon on the app's own color.
     private var artwork: some View {
         let tint = Color(hex: listed.app.tintColor) ?? .ray, listing = model.appStore[listed.app.bundleIdentifier]
-        let screenshots = listed.app.screenshots.isEmpty ? listing?.screenshots ?? [] : listed.app.screenshots
+        let screenshots = model.appStore.screenshots(of: listed.app)
         return Rectangle()
             .fill(LinearGradient(colors: [tint.opacity(0.9), tint.opacity(0.45)], startPoint: .topLeading, endPoint: .bottomTrailing))
             .frame(height: Self.height)
@@ -91,7 +96,9 @@ private struct DiscoverCard: View {
                 if let banner = listing?.banner {
                     VStack(spacing: Space.medium) {
                         AppStoreBanner(url: banner)
-                        ScreenshotStrip(urls: screenshots).padding(.horizontal, Space.medium)
+                        // Wider than a phone's card, so the screenshots are tall enough to run under the
+                        // details at the bottom, which have nothing to blur otherwise.
+                        ScreenshotStrip(urls: screenshots).frame(width: 400)
                     }
                     .frame(height: Self.height, alignment: .top)
                 } else if let screenshot = screenshots.first {

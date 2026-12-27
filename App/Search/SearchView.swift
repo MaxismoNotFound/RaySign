@@ -1,7 +1,7 @@
 import RaySignKit
 import SwiftUI
 
-/// Searches the apps of every source.
+/// Searches the apps of every source. An app that several offer appears once, and its page has the others.
 struct SearchView: View {
     @Environment(AppModel.self) private var model
     @State private var search = ""
@@ -15,9 +15,8 @@ struct SearchView: View {
     }
 
     var body: some View {
-        @Bindable var model = model
         let text = search.trimmingCharacters(in: .whitespaces)
-        NavigationStack(path: $model.searchPath) {
+        NavigationStack {
             Group {
                 if model.sources.sources.isEmpty { NoSourcesView() } else {
                     List {
@@ -37,7 +36,7 @@ struct SearchView: View {
                     .animates(text.isEmpty)
                     .listStyle(.plain)
                     .task(id: Query(text: text, revision: model.sources.revision)) {
-                        let found = text.isEmpty ? nil : await Self.apps(matching: text, in: model.sources.listedApps)
+                        let found = text.isEmpty ? nil : await Self.apps(matching: text, in: model.sources.listedApps, osVersion: AppModel.osVersion)
                         if !Task.isCancelled { matches = found }
                     }
                 }
@@ -52,8 +51,10 @@ struct SearchView: View {
     }
 
     /// Runs off the main actor, because sources can list thousands of apps.
-    private nonisolated static func apps(matching text: String, in listed: [ListedApp]) async -> [ListedApp] {
-        listed.filter { $0.app.matches(text) }
+    private nonisolated static func apps(matching text: String, in listed: [ListedApp], osVersion: AppVersion) async -> [ListedApp] {
+        // The source it comes from may describe it in other words than the one that matches.
+        let found = Set(listed.filter { $0.app.matches(text) }.map(\.app.bundleIdentifier))
+        return listed.filter { found.contains($0.app.bundleIdentifier) }.onePerApp(for: osVersion)
     }
 }
 
@@ -68,9 +69,11 @@ private struct Suggestions: View {
 }
 
 private struct SearchRow: View {
+    @Environment(AppModel.self) private var model
     let listed: ListedApp
 
     var body: some View {
+        let screenshots = model.appStore.screenshots(of: listed.app)
         NavigationLink(value: listed.route) {
             VStack(alignment: .leading, spacing: Space.medium) {
                 HStack(spacing: Space.small) {
@@ -81,13 +84,19 @@ private struct SearchRow: View {
                     Spacer(minLength: 0)
                     GetButton(listed: listed).buttonStyle(.bordered)
                 }
-                if !listed.app.screenshots.isEmpty {
-                    ScreenshotStrip(urls: listed.app.screenshots).frame(height: 190)
+                if !screenshots.isEmpty {
+                    ScreenshotStrip(urls: screenshots).frame(height: 190)
                 }
             }
             .padding(.vertical, Space.small)
             .zoomSource(listed.route)
         }
         .navigationLinkIndicatorVisibility(.hidden)
+        .animates(screenshots)
+        .task {
+            // Apple refuses too many requests, so rows that only pass by while scrolling or typing don't ask.
+            guard listed.app.screenshots.isEmpty, (try? await Task.sleep(for: .seconds(0.5))) != nil else { return }
+            model.appStore.load(listed.app.bundleIdentifier)
+        }
     }
 }

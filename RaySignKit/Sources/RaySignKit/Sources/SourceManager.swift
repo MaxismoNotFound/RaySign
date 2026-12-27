@@ -10,8 +10,11 @@ public struct SourceRecord: Codable, Hashable, Identifiable, Sendable {
     /// Why the last refresh failed. The older catalog stays available.
     public internal(set) var problem: String?
     var etag: String?
+    /// Bundle identifiers of the apps for which the user prefers this source. Optional, so sources saved before this existed still open.
+    var preferredApps: Set<String>?
 
     public var id: URL { url }
+    public func isPreferred(for bundleIdentifier: String) -> Bool { preferredApps?.contains(bundleIdentifier) == true }
 }
 
 /// One app as one source lists it.
@@ -27,12 +30,39 @@ public struct ListedApp: Hashable, Identifiable, Sendable {
     public var id: String { "\(source.url.absoluteString) \(app.id)" }
 }
 
+extension [ListedApp] {
+    /// Each app once, in the order of its first entry.
+    public func onePerApp(for osVersion: AppVersion) -> [ListedApp] {
+        let offers = Dictionary(grouping: self, by: \.app.bundleIdentifier)
+        var seen = Set<String>()
+        return compactMap { seen.insert($0.app.bundleIdentifier).inserted ? offers[$0.app.bundleIdentifier]?.best(for: osVersion) : nil }
+    }
+
+    /// For entries of one app: the one of the preferred source, or else the newest version that can be downloaded.
+    /// The first of equally new versions wins, which follows the user's source order.
+    func best(for osVersion: AppVersion) -> ListedApp? {
+        // Most apps are in one source only, and comparing versions takes time.
+        if count < 2 { return first }
+        if let preferred = first(where: { $0.source.isPreferred(for: $0.app.bundleIdentifier) }) { return preferred }
+        var best: (listed: ListedApp, version: AppVersion?)?
+        for listed in self {
+            guard let latest = listed.app.latest(for: osVersion), latest.downloadURL != nil else { continue }
+            let version = AppVersion(latest.version)
+            if let current = best {
+                guard let version, current.version.map({ $0 < version }) ?? true else { continue }
+            }
+            best = (listed, version)
+        }
+        return best?.listed ?? first
+    }
+}
+
 /// The user's sources and their catalogs.
 @MainActor @Observable
 public final class SourceManager {
     public private(set) var sources: [SourceRecord] = []
     public private(set) var catalogs: [URL: SourceCatalog] = [:] { didSet { revision += 1 } }
-    /// Changes with the catalogs, and is quicker to compare.
+    /// Changes with the catalogs and the preferred sources, and is quicker to compare.
     public private(set) var revision = 0
     public private(set) var refreshing: Set<URL> = []
     public private(set) var loadProblem: String?
@@ -84,16 +114,34 @@ public final class SourceManager {
     /// Random apps that this device can download, each only once. The same `seed` keeps the same order,
     /// so the selection doesn't jump around while the screen updates.
     public func discover(_ count: Int, seed: Int, osVersion: AppVersion) -> [ListedApp] {
-        let ranked = listedApps.enumerated()
-            .map { (listed: $1, rank: [seed, $1.app.bundleIdentifier.hashValue].hashValue, position: $0) }
-            .sorted { ($0.rank, $0.position) < ($1.rank, $1.position) }
-        var seen = Set<String>(), chosen: [ListedApp] = []
+        let ranked = Dictionary(grouping: listedApps, by: \.app.bundleIdentifier)
+            .map { (offers: $1, rank: [seed, $0.hashValue].hashValue) }
+            .sorted { $0.rank < $1.rank }
+        var chosen: [ListedApp] = []
         // Checks only as many apps as it needs, because a source can list thousands.
-        for (listed, _, _) in ranked where listed.app.latest(for: osVersion)?.downloadURL != nil {
+        for (offers, _) in ranked {
             if chosen.count >= count { break }
-            if seen.insert(listed.app.bundleIdentifier).inserted { chosen.append(listed) }
+            if let best = offers.best(for: osVersion), best.app.latest(for: osVersion)?.downloadURL != nil { chosen.append(best) }
         }
         return chosen
+    }
+
+    /// The entries of one app, in the order of the sources.
+    public func offers(of bundleIdentifier: String) -> [ListedApp] {
+        sources.compactMap { source in
+            catalogs[source.url]?.apps.first { $0.bundleIdentifier == bundleIdentifier }.map { ListedApp(source: source, app: $0) }
+        }
+    }
+
+    /// Makes one source the only one that updates of an app come from, for as long as it lists the app. Nil allows every source again.
+    public func prefer(_ url: URL?, for bundleIdentifier: String) throws {
+        var records = sources
+        for index in records.indices {
+            records[index].preferredApps?.remove(bundleIdentifier)
+            if records[index].url == url { records[index].preferredApps = (records[index].preferredApps ?? []).union([bundleIdentifier]) }
+        }
+        try save(records)
+        revision += 1
     }
 
     /// Downloads and checks a source before adding it.

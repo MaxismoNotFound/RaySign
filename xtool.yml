@@ -1,5 +1,5 @@
 version: 1
-bundleID: app.raysign.RaySign
+bundleID: app.raysign.ios
 infoPath: App/Info.plist
 iconPath: App/Resources/Assets.xcassets/AppIcon.appiconset/icon-light.png
 resources:

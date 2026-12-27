@@ -6,8 +6,6 @@ struct LibraryView: View {
     @Environment(AppModel.self) private var model
     @State private var picksFile = false
     @State private var search = ""
-    /// Not in the row, which moves to the other category when the installation ends.
-    @State private var installs: SigningRecord?
 
     var body: some View {
         NavigationStack {
@@ -51,15 +49,12 @@ struct LibraryView: View {
             }
         }
         .zoomScope()
-        .sheet(item: $installs) { record in
-            if let app = record.signedApp { InstallView(record: record, app: app.metadata) }
-        }
     }
 
     @ViewBuilder private func category(_ title: LocalizedStringKey, _ apps: [LibraryApp]) -> some View {
         if !apps.isEmpty {
             Section(title) {
-                ForEach(apps) { LibraryRow(app: $0, installs: $installs) }
+                ForEach(apps) { LibraryRow(app: $0) }
             }
         }
     }
@@ -72,7 +67,6 @@ struct LibraryView: View {
 private struct LibraryRow: View {
     @Environment(AppModel.self) private var model
     let app: LibraryApp
-    @Binding var installs: SigningRecord?
     @State private var asksRemoval = false
 
     var body: some View {
@@ -88,7 +82,7 @@ private struct LibraryRow: View {
                 Button(app.history.isEmpty ? "Sign" : "Sign again", systemImage: "signature") { model.startSigning(app) }.disabled(app.isEncrypted)
             }
             if let record = model.installable(app) {
-                Button(app.installation == nil ? "Install" : "Install again", systemImage: "square.and.arrow.down") { installs = record }
+                Button(app.installation == nil ? "Install" : "Install again", systemImage: "square.and.arrow.down") { model.installRecord = record }
             }
             Button("Remove from library", systemImage: "trash", role: .destructive) { asksRemoval = true }
         }
