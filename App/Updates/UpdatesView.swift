@@ -10,22 +10,28 @@ struct UpdatesView: View {
         let report = model.updates
         NavigationStack(path: $model.updatesPath) {
             List {
-                if report.updates.isEmpty { empty } else {
-                    Section { ForEach(report.updates) { UpdateRow(update: $0) } }
-                }
-                if !report.incomparable.isEmpty {
-                    Section {
-                        ForEach(report.incomparable) { item in
-                            AppRow(icon: model.library.icon(for: item.app), title: item.app.metadata.name) {
-                                Text("Recorded: \(item.recordedVersion ?? "no version") · Listed: \(item.sourceVersion ?? "no version")")
-                                Text(item.sourceName)
+                if report.updates.isEmpty { empty }
+                Group {
+                    if !report.updates.isEmpty {
+                        Section { ForEach(report.updates) { UpdateRow(update: $0) } }
+                    }
+                    if !report.incomparable.isEmpty {
+                        Section {
+                            ForEach(report.incomparable) { item in
+                                AppRow(icon: model.library.icon(for: item.app), title: item.app.metadata.name) {
+                                    Text("Recorded: \(item.recordedVersion ?? "no version") · Listed: \(item.sourceVersion ?? "no version")")
+                                    Text(item.sourceName)
+                                }
                             }
-                        }
-                    } header: { Text("Can't be compared") } footer: { Text("One of the versions isn't a version number, so RaySign doesn't guess which is newer.") }
+                        } header: { Text("Can't be compared") } footer: { Text("One of the versions isn't a version number, so RaySign doesn't guess which is newer.") }
+                    }
+                    status
                 }
-                status
+                .blurredRows()
             }
+            .blurredScreen()
             .refreshable { await model.sources.refreshAll() }
+            .animates(report.updates.map(\.id))
             .navigationTitle("Updates")
             .navigationDestination(for: String.self) { UpdateDetailView(id: $0) }
             .toolbar {
@@ -72,7 +78,7 @@ struct UpdatesView: View {
     }
 }
 
-private struct UpdateRow: View {
+struct UpdateRow: View {
     @Environment(AppModel.self) private var model
     let update: AvailableUpdate
 
@@ -83,6 +89,7 @@ private struct UpdateRow: View {
                 Text(update.sourceName)
             }
         }
+        .accessibilityIdentifier("update-row")
     }
 }
 
@@ -113,29 +120,33 @@ struct UpdateDetailView: View {
     var body: some View {
         if let update = model.updates.updates.first(where: { $0.id == id }) {
             List {
-                Section {
-                    AppRow(icon: model.library.icon(for: update.app) ?? update.sourceApp.iconURL, title: update.app.metadata.name) { VersionChange(update: update) }
-                }
-                Section("Recorded in your library") {
-                    LabeledContent("Version", value: update.app.metadata.versionText)
-                    LabeledContent("Imported") { Text(update.app.importedAt, style: .date) }
-                    NavigationLink("Open in library") { LibraryAppView(id: update.app.id) }
-                }
-                Section("Available") {
-                    LabeledContent("Version", value: update.version.version)
-                    if let build = update.version.build { LabeledContent("Build", value: build) }
-                    if let date = update.version.date { LabeledContent("Released") { Text(date, style: .date) } }
-                    if let size = update.version.size { LabeledContent("Size", value: size.fileSize) }
-                    LabeledContent("Source", value: update.sourceName)
-                    if !update.otherSources.isEmpty { LabeledContent("Also newer in", value: update.otherSources.formatted()) }
-                    Button("Show in source", systemImage: "square.stack.3d.up") { model.showInSources(source: update.sourceURL, app: update.sourceApp.id) }
-                }
-                Section("Release notes") {
-                    if let notes = update.version.notes { Text(notes).textSelection(.enabled) } else {
-                        Text("The source gives no release notes for this version.").foregroundStyle(.secondary)
+                Group {
+                    Section {
+                        AppRow(icon: model.library.icon(for: update.app) ?? update.sourceApp.iconURL, title: update.app.metadata.name) { VersionChange(update: update) }
+                    }
+                    Section("Recorded in your library") {
+                        LabeledContent("Version", value: update.app.metadata.versionText)
+                        LabeledContent("Imported") { Text(update.app.importedAt, style: .date) }
+                        NavigationLink("Open in library") { LibraryAppView(id: update.app.id) }
+                    }
+                    Section("Available") {
+                        LabeledContent("Version", value: update.version.version)
+                        if let build = update.version.build { LabeledContent("Build", value: build) }
+                        if let date = update.version.date { LabeledContent("Released") { Text(date, style: .date) } }
+                        if let size = update.version.size { LabeledContent("Size", value: size.fileSize) }
+                        LabeledContent("Source", value: update.sourceName)
+                        if !update.otherSources.isEmpty { LabeledContent("Also newer in", value: update.otherSources.formatted()) }
+                        Button("Show in source", systemImage: "square.stack.3d.up") { model.showInSearch(source: update.sourceURL, app: update.sourceApp.id) }
+                    }
+                    Section("Release notes") {
+                        if let notes = update.version.notes { Text(notes).textSelection(.enabled) } else {
+                            Text("The source gives no release notes for this version.").foregroundStyle(.secondary)
+                        }
                     }
                 }
+                .blurredRows()
             }
+            .blurredScreen()
             .navigationTitle(update.app.metadata.name)
             .navigationBarTitleDisplayMode(.inline)
         } else {

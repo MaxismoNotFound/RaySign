@@ -53,7 +53,7 @@ import datetime, plistlib, subprocess, sys, uuid
 ssl = sys.argv[1]
 now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None, microsecond=0)
 def der(name): return subprocess.check_output([ssl, "x509", "-in", name + ".pem", "-outform", "DER"])
-def profile(file, app_id, cert="valid", team="RAYTEST001", days=365, platform=("iOS",), devices=("00008030-000000000000001E",), extra=None, debug=True):
+def profile(file, app_id, cert="valid", team="RAYTEST001", days=365, platform=("iOS",), devices=("00008030-000000000000001E",), extra=None, debug=True, ppq=None, age=30):
     entitlements = {
         "application-identifier": f"{team}.{app_id}",
         "com.apple.developer.team-identifier": team,
@@ -62,11 +62,12 @@ def profile(file, app_id, cert="valid", team="RAYTEST001", days=365, platform=("
         **(extra or {}),
     }
     value = {
-        "AppIDName": file, "ApplicationIdentifierPrefix": [team], "CreationDate": now - datetime.timedelta(days=30),
+        "AppIDName": file, "ApplicationIdentifierPrefix": [team], "CreationDate": now - datetime.timedelta(days=age),
         "Platform": list(platform), "DeveloperCertificates": [der(cert)], "Entitlements": entitlements,
         "ExpirationDate": now + datetime.timedelta(days=days), "Name": f"Test {file}", "TeamIdentifier": [team],
-        "TeamName": "RaySign Tests", "TimeToLive": 365, "UUID": str(uuid.uuid4()).upper(), "Version": 1,
+        "TeamName": "RaySign Tests", "TimeToLive": age + days, "UUID": str(uuid.uuid4()).upper(), "Version": 1,
     }
+    if ppq is not None: value["PPQCheck"] = ppq
     if devices is not None: value["ProvisionedDevices"] = list(devices)
     with open(file + ".plist", "wb") as output: plistlib.dump(value, output)
     subprocess.check_call([ssl, "cms", "-sign", "-binary", "-nodetach", "-outform", "DER", "-signer", "valid.pem", "-inkey",
@@ -74,10 +75,16 @@ def profile(file, app_id, cert="valid", team="RAYTEST001", days=365, platform=("
 groups = {"com.apple.security.application-groups": ["group.app.raysign.sample"]}
 profile("wildcard", "*")
 profile("explicit", "app.raysign.sample", extra=groups)
+profile("prefix", "com.example.*")
 profile("extension", "app.raysign.sample.widget")
 profile("expired-profile", "*", days=-1)
 profile("foreign", "*", cert="other", team="OTHERTEAM1")
 profile("appstore", "*", devices=None, debug=False)
+# Apple's free accounts get profiles for seven days.
+profile("ppq", "*", ppq=True, age=1, days=6)
+profile("ppq-explicit", "app.raysign.sample", ppq=True, age=1, days=6)
+profile("ppq-paid", "*", ppq=True)
+profile("ppq-paid-explicit", "app.raysign.sample", ppq=True)
 profile("tvos", "*", platform=("tvOS",))
 PY
 python3 -I profiles.py "$SSL"

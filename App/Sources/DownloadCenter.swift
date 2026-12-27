@@ -8,6 +8,15 @@ final class DownloadCenter {
         case running(Double)
         case failed(String)
         case finished(UUID)
+
+        /// The same for every fraction of a running download.
+        var step: Int {
+            switch self {
+            case .running: 1
+            case .failed: 2
+            case .finished: 3
+            }
+        }
     }
 
     private(set) var states: [URL: State] = [:]
@@ -16,7 +25,8 @@ final class DownloadCenter {
 
     init(library: LibraryManager) { self.library = library }
 
-    func start(_ url: URL, app: SourceApp, source: SourceRecord) {
+    /// `restoring` is the library entry whose files were deleted. `onFinish` gets the app once it is in the library.
+    func start(_ url: URL, app: SourceApp, source: SourceRecord, restoring: UUID? = nil, onFinish: @escaping (LibraryApp) -> Void = { _ in }) {
         guard tasks[url] == nil else { return }
         states[url] = .running(0)
         tasks[url] = Task {
@@ -27,9 +37,10 @@ final class DownloadCenter {
                 }
                 defer { try? FileManager.default.removeItem(at: file) }
                 let imported = try await library.add(
-                    file, origin: AppOrigin(sourceURL: source.url, sourceName: source.name), expectedIdentifier: app.bundleIdentifier
+                    file, origin: AppOrigin(sourceURL: source.url, sourceName: source.name), expectedIdentifier: app.bundleIdentifier, restoring: restoring
                 )
                 states[url] = .finished(imported.id)
+                onFinish(imported)
             } catch is CancellationError {
                 states[url] = nil
             } catch {
@@ -59,10 +70,11 @@ struct DownloadButton: View {
             case .running(let fraction):
                 HStack(spacing: Space.medium) {
                     ProgressView(value: fraction) { Text("Downloading") } currentValueLabel: {
-                        Text(fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                        Text(fraction, format: .percent.precision(.fractionLength(0))).monospacedDigit().contentTransition(.numericText(value: fraction))
                     }
                     Button("Cancel", systemImage: "xmark.circle.fill") { model.downloads.cancel(url) }.labelStyle(.iconOnly).foregroundStyle(.secondary)
                 }
+                .animates(fraction)
                 .buttonStyle(.borderless)
             case .failed(let reason):
                 Label(reason, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.red)
@@ -82,5 +94,89 @@ struct DownloadButton: View {
 
     private func start(_ url: URL, title: LocalizedStringKey) -> some View {
         Button(title, systemImage: "arrow.down.circle") { model.downloads.start(url, app: app, source: source) }
+    }
+}
+
+/// The short form of `DownloadButton`. Like it, this only adds the app to the library. The caller chooses the button style.
+struct GetButton: View {
+    @Environment(AppModel.self) private var model
+    let listed: ListedApp
+
+    var body: some View {
+        if let url = listed.app.latest(for: AppModel.osVersion)?.downloadURL {
+            DownloadControl(url: url, name: listed.app.name) {
+                model.downloads.start(url, app: listed.app, source: listed.source)
+            } idle: { start in
+                if case .finished(let id) = model.downloads.states[url], let imported = model.library.app(id) {
+                    Button("Sign") { model.startSigning(imported) }.accessibilityLabel("Sign \(listed.app.name)")
+                } else {
+                    Button("Get", action: start).accessibilityLabel("Get \(listed.app.name)")
+                }
+            }
+        }
+    }
+}
+
+/// Downloads an app whose files were deleted again, and signs it like the last time.
+struct ResignButton: View {
+    @Environment(AppModel.self) private var model
+    let app: LibraryApp
+    let redownload: Redownload
+
+    var body: some View {
+        DownloadControl(url: redownload.url, name: app.metadata.name) {
+            model.resign(app, from: redownload)
+        } idle: { start in
+            Button("Resign", action: start).disabled(app.isEncrypted).accessibilityLabel("Download and sign \(app.metadata.name) again")
+        }
+    }
+}
+
+/// The progress or the error of a download, and `idle` before and after it.
+private struct DownloadControl<Idle: View>: View {
+    @Environment(AppModel.self) private var model
+    let url: URL
+    let name: String
+    let start: () -> Void
+    @ViewBuilder let idle: (_ start: @escaping () -> Void) -> Idle
+
+    var body: some View {
+        let state = model.downloads.states[url]
+        Group {
+            switch state {
+            case .running(let fraction):
+                Button { model.downloads.cancel(url) } label: { DownloadRing(value: fraction) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Cancel download of \(name)")
+                    .accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0))))
+            case .failed(let reason):
+                Menu("Failed") {
+                    Section(reason) { Button("Try again", systemImage: "arrow.clockwise", action: start) }
+                }
+                .tint(.red)
+            case .finished, nil: idle(start)
+            }
+        }
+        .transition(.scale(0.6).combined(with: .opacity))
+        .buttonBorderShape(.capsule)
+        .font(.subheadline.weight(.bold))
+        .animates(state?.step)
+        .sensoryFeedback(.success, trigger: state?.step) { $0 == 1 && $1 == 3 }
+    }
+}
+
+private struct DownloadRing: View {
+    let value: Double
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(.quaternary, lineWidth: 3)
+            Circle().trim(from: 0, to: value).stroke(.tint, style: StrokeStyle(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
+                .animates(value)
+            Image(systemName: "stop.fill").font(.caption2)
+        }
+        .frame(width: 28, height: 28)
+        .frame(width: 44, height: 44)
+        .contentShape(.rect)
     }
 }

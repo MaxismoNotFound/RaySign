@@ -26,7 +26,7 @@ Feather wraps Zsign in a Swift package, stores its data in Core Data and parses 
 - Every bundle in an app gets the same entitlements.
 - The result isn't verified after signing.
 
-Feather installs apps by running a small web server on the device and asking iOS to download from it. iOS accepts only a secure address with a trusted certificate, and Feather used a public certificate from backloop.dev. That service [ended in September 2026](https://backloop.dev/), because a public certificate with a published key has to be revoked. RaySign uses the same iOS installer with a certificate of its own. Feather's other method needs a pairing file from a computer and a VPN app, so RaySign doesn't use it.
+Feather installs apps by running a small web server on the device and asking iOS to download from it. iOS wants a short description of the app, the manifest, from a secure address on the internet, so Feather lets the public service `api.palera.in` write it. RaySign works the same way, with its own code. Feather's older variant served the manifest from the device with a public certificate from backloop.dev, which [ended in September 2026](https://backloop.dev/). Its other method needs a pairing file from a computer and a VPN app, so RaySign doesn't use it.
 
 ### Quill
 
@@ -51,11 +51,11 @@ Zsign never sees a file that RaySign's own strict parser hasn't accepted first.
 ## Limitations
 
 - **Installing:** only iOS can install an app. RaySign offers it the signed IPA and can't see the result. See [Installing signed apps](INSTALLING.md).
-- **Installed apps:** iOS doesn't let an app list other apps. Updates are found by comparing RaySign's library with the sources.
+- **Installed apps:** iOS doesn't let an app list other apps. The library lists an app as installed after iOS fetched it from RaySign, and the user can change that. Updates are found by comparing the library with the sources.
 - **Device identifier:** an app can't read the device's UDID, so RaySign can't tell whether a profile includes this device.
 - **App Store apps:** they are encrypted with FairPlay. RaySign detects this and refuses to sign them.
 - **Capabilities:** a signed app can't use more than its profile allows. Push notifications, iCloud and app groups often stop working. RaySign lists what was left out.
-- **Watch apps:** the WatchKit stub keeps Apple's signature, and a watch app needs a profile that covers its identifier.
+- **Watch apps:** the WatchKit stub keeps Apple's signature, and a watch app probably needs a profile that covers its identifier. Without one RaySign only warns.
 - **Revocation:** the check uses Apple's servers through iOS. If iOS gives no clear answer, RaySign says so.
 - **AltStore PAL:** apps distributed only through the marketplace have no downloadable IPA. RaySign lists them without a download.
 - **Background:** iOS pauses RaySign when it leaves the screen, so signing and downloads need the app to stay open.

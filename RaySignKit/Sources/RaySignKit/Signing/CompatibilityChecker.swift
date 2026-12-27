@@ -10,7 +10,7 @@ public struct CompatibilityIssue: Hashable, Sendable, Identifiable {
         case encrypted, invalidOption
         case certificateExpired, certificateNotYetValid, certificateExpiringSoon, certificateUnusable
         case profileExpired, profileExpiringSoon, profileUntrusted, profilePlatform, profileDistribution
-        case certificateNotInProfile, teamMismatch, identifierNotCovered, nestedNotCovered
+        case certificateNotInProfile, teamMismatch, identifierNotCovered, identifierChanged, nestedNotCovered, ppqUnprotected
     }
 
     public let code: Code
@@ -50,6 +50,8 @@ public enum CompatibilityChecker {
 
         if app.isEncrypted { add(.encrypted, .error, MachOError.encrypted.errorDescription ?? "") }
         for problem in options.problems { add(.invalidOption, .error, problem) }
+        // The rest is about the signature.
+        guard options.signs else { return issues }
 
         if !certificate.allowsCodeSigning {
             add(.certificateUnusable, .error, "This certificate can't be used to sign code.")
@@ -82,18 +84,33 @@ public enum CompatibilityChecker {
             add(.teamMismatch, .error, "The certificate belongs to team \(team), and the profile to team \(profile.teamIdentifier).")
         }
 
-        let identifier = options.bundleIdentifier ?? app.metadata.bundleIdentifier
+        let original = app.metadata.bundleIdentifier
+        let identifier = options.identifier(for: original, profile: profile)
         if !profile.covers(bundleIdentifier: identifier) {
-            add(.identifierNotCovered, .error,
-                "The profile allows \(profile.bundleIdentifierPattern), but the app is \(identifier). Change the bundle identifier or choose another profile.")
-        }
-        for bundle in app.nested where bundle.needsProfile && !bundle.isRemoved(by: options) {
-            let nested = AppBundleEditor.renamed(bundle.bundleIdentifier, from: app.metadata.bundleIdentifier, to: identifier)
-                ?? bundle.bundleIdentifier
-            if ProfileSelector.profile(for: nested, selected: profile, others: additionalProfiles,
-                                       certificateFingerprint: certificate.fingerprint, at: date) == nil {
-                add(.nestedNotCovered, .error, "\(bundle.name): " + (SigningError.noProfile(bundleIdentifier: nested).errorDescription ?? ""))
+            add(.identifierNotCovered, .note,
+                "The app gets the bundle identifier \(identifier), although the profile is for \(profile.bundleIdentifierPattern). If iOS refuses to install it, enter \(profile.permittedIdentifier(for: identifier)) in the options. Some apps close under another identifier than their own.")
+        } else if options.bundleIdentifier == nil, identifier != original {
+            if profile.isWildcard {
+                let reason = profile.covers(bundleIdentifier: original) ? "for PPQ Protection" : "so that it fits the profile"
+                add(.identifierChanged, .note, "The bundle identifier becomes \(identifier), \(reason). If the app closes when you open it, try its own in the options: \(original).")
+            } else {
+                add(.identifierChanged, .warning,
+                    "The bundle identifier becomes \(identifier) for PPQ Protection. Installing the app replaces any other app with that identifier, including its data, and some apps close under another identifier than their own.")
             }
+        }
+        if options.ppqSuffix != nil, options.bundleIdentifier == nil, profile.usesPPQProtection, !profile.isWildcard {
+            add(.ppqUnprotected, .warning,
+                "PPQ Protection can't change the bundle identifier, because this profile allows only \(identifier). Choose a wildcard profile to use it.")
+        }
+        let sharing = app.nested.filter { bundle in
+            guard bundle.needsProfile, !bundle.isRemoved(by: options) else { return false }
+            let nested = AppBundleEditor.renamed(bundle.bundleIdentifier, from: original, to: identifier) ?? bundle.bundleIdentifier
+            return ProfileSelector.profile(for: nested, selected: profile, others: additionalProfiles,
+                                           certificateFingerprint: certificate.fingerprint, at: date) == nil
+        }
+        if !sharing.isEmpty {
+            add(.nestedNotCovered, .warning,
+                "These parts of the app have no profile of their own and share the app's: \(sharing.map(\.name).formatted()). Some of them may not work. If iOS refuses the app, remove them in the options.")
         }
 
         switch profile.distribution {

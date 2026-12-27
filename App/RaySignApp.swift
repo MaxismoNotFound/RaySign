@@ -15,7 +15,6 @@ struct RaySignApp: App {
                     ContentUnavailableView("RaySign can't open its storage", systemImage: "externaldrive.badge.xmark", description: Text(reason))
                 }
             }
-            .tint(.ray)
             .preferredColorScheme(appearance.colorScheme)
         }
     }
@@ -31,8 +30,7 @@ private final class Launch {
     let state: State
 
     init() {
-        // Alerts ignore SwiftUI's tint.
-        UIView.appearance(whenContainedInInstancesOf: [UIAlertController.self]).tintColor = UIColor(.ray)
+        Theme.shared.tintAlerts()
         do {
             #if RAYSIGN_UITEST
             state = .ready(try UITestSeed.model())

@@ -21,7 +21,7 @@ enum EntitlementsResolver {
     ) throws -> ResolvedEntitlements {
         let granted = profile.entitlements
         let prefix = profile.applicationIdentifierPrefix
-        let applicationIdentifier = "\(prefix).\(bundleIdentifier)"
+        let applicationIdentifier = "\(prefix).\(profile.permittedIdentifier(for: bundleIdentifier))"
         var result: PropertyList = [:]
         var removed: [String] = []
 

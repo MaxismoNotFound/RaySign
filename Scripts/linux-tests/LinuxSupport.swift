@@ -7,14 +7,6 @@ func autoreleasepool<T>(invoking body: () throws -> T) rethrows -> T { try body(
 func CFBooleanGetTypeID() -> Int { 1 }
 func CFGetTypeID(_ number: NSNumber) -> Int { ["c", "B"].contains(String(cString: number.objCType)) ? 1 : 0 }
 
-extension URLSession {
-    /// Loads everything first, so it doesn't show that a large answer is cut off early.
-    func bytes(for request: URLRequest, delegate: (any URLSessionTaskDelegate)?) async throws -> (AsyncStream<UInt8>, URLResponse) {
-        let (data, response) = try await data(for: request)
-        return (AsyncStream { continuation in data.forEach { continuation.yield($0) }; continuation.finish() }, response)
-    }
-}
-
 /// Stands in for Foundation's own, which can't read JSON5 on Linux.
 enum JSONSerialization {
     enum Option { case json5Allowed }

@@ -41,7 +41,7 @@ wsl -d RaySign -u root -- bash Scripts/xtool-build.sh
 
 The result is `xtool/RaySign-release.ipa`, unsigned. Add `debug` at the end for a version with debugging information. The first build takes longer than later ones, and later ones reuse unchanged parts. Use the script instead of running `xtool dev build` yourself: it works on a copy on the faster Linux disk, and it corrects an [xtool 1.x bug](https://github.com/xtool-org/xtool/issues/351) that makes iOS show the app without Liquid Glass.
 
-This build has only the light app icon, because xtool can't compile asset catalogs.
+This build doesn't change its app icon with light and dark mode, because xtool can't compile asset catalogs. The dark icon can be chosen in the app under **Settings**, **Appearance**.
 
 xtool can also sign and install the app over USB with your Apple Account. See [its documentation](https://xtool.sh/tutorials/xtool/).
 
@@ -53,7 +53,7 @@ wsl -d RaySign -u root -- bash Scripts/linux-tests/run.sh
 
 This runs the tests in `RaySignKit/Tests` on Linux, on a copy in which small replacements stand in for Apple's CryptoKit, Security and parts of Foundation. To run only some, add for example `--filter SigningTests`.
 
-It leaves out installing apps, the revocation check, the Keychain, Apple's `codesign` as a second opinion, and the exclusion from backups. Only GitHub Actions covers those, apart from the revocation check, which has no test. The sample app is signed with RaySign's own signing core instead of `codesign`.
+It leaves out the server that hands apps to iOS, the revocation check, the Keychain, Apple's `codesign` as a second opinion, and the exclusion from backups. Only GitHub Actions covers those, apart from the revocation check, which has no test. The sample app is signed with RaySign's own signing core instead of `codesign`.
 
 If the tests can't find OpenSSL, you set up the Ubuntu before they existed: run `Scripts/setup-xtool.sh` again.
 

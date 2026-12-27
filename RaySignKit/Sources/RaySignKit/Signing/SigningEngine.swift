@@ -47,14 +47,21 @@ private struct SigningJob {
         let app = folder.appendingPathComponent(inspection.appFolder, isDirectory: true)
 
         try step(.modifying, 0)
-        try AppBundleEditor.apply(request.options, to: app)
+        var options = request.options
+        options.bundleIdentifier = options.identifier(for: inspection.metadata.bundleIdentifier, profile: request.profile)
+        try AppBundleEditor.apply(options, to: app)
+        try AppBundleEditor.editCode(options, adding: request.dylibs, substrate: request.substrate, in: app)
 
         let contents = try AppBundleContents(app: app)
-        let removed = try sign(contents)
-
-        try step(.verifying, 0)
-        let report = try SignatureVerifier(certificate: request.identity.certificate, teamIdentifier: request.profile.teamIdentifier)
-            .verify(app: app, profiles: profiles) { try step(.verifying, $0, $1) }
+        var removed: [String: [String]] = [:]
+        var report = VerificationReport()
+        if options.signs {
+            removed = try sign(contents)
+            try step(.verifying, 0)
+            report = try SignatureVerifier(
+                certificate: request.identity.certificate, teamIdentifier: request.profile.teamIdentifier, expectsProfiles: !options.removesProfile
+            ).verify(app: app, profiles: profiles) { try step(.verifying, $0, $1) }
+        }
 
         let archive = folder.appendingPathComponent("signed.ipa")
         try package(app: app, name: inspection.appFolder, contents: contents, markedExecutable: markedExecutable, to: archive)
@@ -81,17 +88,18 @@ private struct SigningJob {
             try step(.signing, done / total, bundle.url.lastPathComponent)
             var entitlements = Data()
             if bundle.needsProfile {
-                guard let profile = ProfileSelector.profile(
+                // Extensions without a profile of their own share the one of the app, which always gets the chosen one.
+                let profile = bundle.path.isEmpty ? request.profile : ProfileSelector.profile(
                     for: bundle.identifier, selected: request.profile, others: request.additionalProfiles,
                     certificateFingerprint: request.identity.summary.fingerprint
-                ) else { throw SigningError.noProfile(bundleIdentifier: bundle.identifier) }
+                ) ?? request.profile
                 let resolved = try EntitlementsResolver.resolve(
                     original: CodeSignature.entitlements(ofBinaryAt: bundle.executable), profile: profile,
                     bundleIdentifier: bundle.identifier, mode: request.options.entitlements
                 )
                 entitlements = resolved.xml
                 if !resolved.removed.isEmpty { removed[bundle.identifier] = resolved.removed }
-                try profile.data.write(to: bundle.url.appendingPathComponent("embedded.mobileprovision"))
+                if !request.options.removesProfile { try profile.data.write(to: bundle.url.appendingPathComponent("embedded.mobileprovision")) }
             }
             let resources = try CodeResources.build(for: bundle)
             let resourcesURL = bundle.url.appendingPathComponent(CodeResources.path)

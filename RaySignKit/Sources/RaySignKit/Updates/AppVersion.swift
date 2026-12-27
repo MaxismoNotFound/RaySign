@@ -17,16 +17,24 @@ public struct AppVersion: Comparable, Hashable, Sendable {
         let pattern = #/[vV]?(?<core>[0-9]+(?:\.[0-9]+)*)(?:-(?<tag>[0-9A-Za-z.\-]+)|[ .]?(?<short>(?:alpha|beta|dev|pre|rc|a|b)[ .\-]?[0-9.]*))?(?:\+[0-9A-Za-z.\-]+|\s*\([0-9A-Za-z.]+\))?/#
             .ignoresCase()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count <= 100, let match = trimmed.wholeMatch(of: pattern) else { return nil }
+        guard trimmed.count <= 100 else { return nil }
+        let core: Substring, tag: Substring
+        if trimmed.utf8.allSatisfy({ $0 == UInt8(ascii: ".") || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }) {
+            // Large sources list thousands of plain versions, and the pattern takes far longer for each.
+            (core, tag) = (trimmed[...], "")
+        } else {
+            guard let match = trimmed.wholeMatch(of: pattern) else { return nil }
+            (core, tag) = (match.core, match.tag ?? match.short ?? "")
+        }
 
         var numbers: [UInt64] = []
-        for part in match.core.split(separator: ".") {
+        for part in core.split(separator: ".", omittingEmptySubsequences: false) {
             guard let number = UInt64(part) else { return nil }
             numbers.append(number)
         }
         while numbers.count > 1, numbers.last == 0 { numbers.removeLast() }
         self.numbers = numbers
-        prerelease = Self.identifiers(match.tag ?? match.short ?? "")
+        prerelease = Self.identifiers(tag)
     }
 
     /// Splits "beta12" and "beta.12" alike, so beta 10 sorts after beta 9.

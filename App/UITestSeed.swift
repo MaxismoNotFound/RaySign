@@ -26,7 +26,7 @@ enum UITestSeed {
         for name in ["wildcard", "explicit", "extension"] { try model.profiles.add(data("\(name).mobileprovision")) }
         Task {
             _ = try await model.sources.add("https://fixture.test/source.json")
-            model.signing.select(try await model.library.add(folder.appendingPathComponent("sample.ipa")))
+            try await model.library.add(folder.appendingPathComponent("sample.ipa"))
         }
         return model
     }

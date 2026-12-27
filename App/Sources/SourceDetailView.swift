@@ -6,26 +6,41 @@ struct SourceDetailView: View {
     @Environment(\.dismiss) private var dismiss
     let url: URL
     @State private var search = ""
+    /// Nil until the first search is done.
+    @State private var matches: [SourceApp]?
+
+    private struct Query: Equatable {
+        let search: String
+        let revision: Int
+    }
 
     var body: some View {
         if let source = model.sources.sources.first(where: { $0.url == url }) {
             let catalog = model.sources.catalogs[url]
             List {
-                if search.isEmpty { about(source, catalog) }
-                if let catalog {
-                    let apps = catalog.apps.filter { $0.matches(search) }
-                    let featured = search.isEmpty ? catalog.featured.compactMap { id in catalog.apps.first { $0.id == id } } : []
-                    if !featured.isEmpty {
-                        Section("Featured") { ForEach(featured) { SourceAppRow(app: $0, source: source) } }
+                Group {
+                    if search.isEmpty { about(source, catalog) }
+                    if let catalog {
+                        let apps = search.isEmpty ? catalog.apps : matches ?? []
+                        let featured = search.isEmpty ? catalog.featured.compactMap { id in catalog.apps.first { $0.id == id } } : []
+                        if !featured.isEmpty {
+                            Section("Featured") { ForEach(featured) { SourceAppRow(app: $0, source: source) } }
+                        }
+                        Section("Apps") {
+                            if apps.isEmpty, search.isEmpty || matches != nil { Text(search.isEmpty ? "This source lists no apps." : "No matching apps.").foregroundStyle(.secondary) }
+                            ForEach(apps) { SourceAppRow(app: $0, source: source) }
+                        }
+                        if search.isEmpty { news(catalog, source); issues(catalog) }
                     }
-                    Section("Apps") {
-                        if apps.isEmpty { Text(search.isEmpty ? "This source lists no apps." : "No matching apps.").foregroundStyle(.secondary) }
-                        ForEach(apps) { SourceAppRow(app: $0, source: source) }
-                    }
-                    if search.isEmpty { news(catalog, source); issues(catalog) }
                 }
+                .blurredRows()
             }
+            .blurredScreen()
             .searchable(text: $search)
+            .task(id: Query(search: search, revision: model.sources.revision)) {
+                let found = search.isEmpty ? nil : await Self.apps(matching: search, in: catalog?.apps ?? [])
+                if !Task.isCancelled { matches = found }
+            }
             .refreshable { await model.sources.refresh(url) }
             .navigationTitle(source.name)
             .navigationBarTitleDisplayMode(.inline)
@@ -44,6 +59,11 @@ struct SourceDetailView: View {
         } else {
             ContentUnavailableView("This source was removed", systemImage: "square.stack.3d.up.slash")
         }
+    }
+
+    /// Runs off the main actor, because a source can list thousands of apps.
+    private nonisolated static func apps(matching search: String, in apps: [SourceApp]) async -> [SourceApp] {
+        apps.filter { $0.matches(search) }
     }
 
     private func about(_ source: SourceRecord, _ catalog: SourceCatalog?) -> some View {

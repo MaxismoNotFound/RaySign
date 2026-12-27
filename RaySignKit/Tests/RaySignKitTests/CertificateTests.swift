@@ -80,6 +80,43 @@ final class CertificateTests: TemporaryFolderTestCase {
     }
 
     @MainActor
+    func testNicknames() throws {
+        let layout = try StorageLayout(root: folder), secrets = MemorySecretStore()
+        let manager = CertificateManager(layout: layout, secrets: secrets)
+        let p12 = try Fixture.data("valid.p12")
+        let id = try manager.add(p12: p12, password: Fixture.password, nickname: " Work ").id
+        try manager.add(p12: p12, password: Fixture.password)
+        XCTAssertEqual(CertificateManager(layout: layout, secrets: secrets).records.map(\.name), ["Work"], "Importing again keeps the nickname")
+        try manager.rename(id, to: "Home")
+        XCTAssertEqual(manager.records.map(\.name), ["Home"])
+        try manager.rename(id, to: " ")
+        XCTAssertEqual(manager.records.map(\.name), [manager.records[0].summary.commonName])
+    }
+
+    @MainActor
+    func testCertificatesSavedBeforeNicknamesStillLoad() throws {
+        let layout = try StorageLayout(root: folder), secrets = MemorySecretStore()
+        try CertificateManager(layout: layout, secrets: secrets).add(p12: Fixture.data("valid.p12"), password: Fixture.password)
+        XCTAssertFalse(try String(contentsOf: layout.certificates, encoding: .utf8).contains("nickname"), "Same format as before")
+        let reloaded = CertificateManager(layout: layout, secrets: secrets)
+        XCTAssertNil(reloaded.loadProblem)
+        XCTAssertEqual(reloaded.records.count, 1)
+    }
+
+    @MainActor
+    func testAProfileForAnotherCertificateStoresNothing() throws {
+        let secrets = MemorySecretStore()
+        let manager = CertificateManager(layout: try StorageLayout(root: folder), secrets: secrets)
+        let p12 = try Fixture.data("valid.p12")
+        assertThrows(CertificateError.notInProfile) {
+            try manager.add(p12: p12, password: Fixture.password, profile: Fixture.profile("foreign"))
+        }
+        XCTAssertTrue(manager.records.isEmpty)
+        XCTAssertEqual(secrets.count, 0)
+        XCTAssertNoThrow(try manager.add(p12: p12, password: Fixture.password, profile: Fixture.profile("explicit")))
+    }
+
+    @MainActor
     func testAWrongPasswordStoresNothing() throws {
         let secrets = MemorySecretStore()
         let manager = CertificateManager(layout: try StorageLayout(root: folder), secrets: secrets)

@@ -5,133 +5,181 @@ struct InstallButton: View {
     @Environment(AppModel.self) private var model
     let record: SigningRecord
     var fillsWidth = false
+    /// Whether the button is filled with the accent color, or a plain row of a list.
+    var isFilled = true
+    /// Whether the installation starts when the button appears for the first time.
+    var opensAtOnce = false
     @State private var isPresented = false
+    @State private var hasOpened = false
 
     var body: some View {
-        if let app = record.signedApp, let url = model.library.signedIPA(for: record) {
+        if record.isSigned, let app = record.signedApp, model.library.signedIPA(for: record) != nil {
             Button { isPresented = true } label: {
-                Label("Install", systemImage: "square.and.arrow.down").frame(maxWidth: fillsWidth ? .infinity : nil)
+                Label {
+                    Text("Install")
+                } icon: {
+                    // Lists give symbols the accent color, which can't be seen on a button of that color.
+                    Image(systemName: "square.and.arrow.down").foregroundStyle(isFilled ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
+                }
+                .frame(maxWidth: fillsWidth ? .infinity : nil)
             }
             .accessibilityIdentifier("install-app")
-            .sheet(isPresented: $isPresented) { InstallView(app: app.metadata, ipa: url, icon: icon) }
+            .onAppear {
+                guard opensAtOnce, !hasOpened else { return }
+                hasOpened = true
+                isPresented = true
+            }
+            .sheet(isPresented: $isPresented) { InstallView(record: record, app: app.metadata) }
         }
-    }
-
-    private var icon: URL? {
-        model.library.apps.first { $0.history.contains { $0.id == record.id } }.flatMap(model.library.icon)
     }
 }
 
-/// Hands one signed app to iOS and says only what RaySign really knows: how much iOS has fetched.
-private struct InstallView: View {
+/// Shows what RaySign really knows about an installation: how much iOS has fetched, and
+/// then how much of it iOS has installed.
+struct InstallView: View {
+    let record: SigningRecord
     let app: AppMetadata
-    let ipa: URL
-    let icon: URL?
 
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var state = Phase.checking
-    @State private var install: AppInstall?
+    @State private var opensTooEarly = false
 
-    private enum Phase: Equatable {
-        case checking, untrusted, waiting, sending(Double), sent
-        case failed(String)
+    private var session: InstallSession { model.installing }
+    private var state: InstallSession.State { session.state }
+    private var icon: URL? {
+        model.library.apps.first { $0.history.contains { $0.id == record.id } }.flatMap(model.library.icon)
     }
 
     var body: some View {
         NavigationStack {
-            Group {
-                if state == .untrusted { TrustView() } else { progress }
+            VStack(spacing: Space.large) {
+                Spacer()
+                dial
+                VStack(spacing: Space.small) {
+                    Text(title).font(.title3.weight(.semibold))
+                    if let share {
+                        Text(share, format: .percent.precision(.fractionLength(0)))
+                            .font(.system(.largeTitle, design: .rounded).weight(.bold)).monospacedDigit()
+                            .contentTransition(.numericText(value: share))
+                            .animates(share)
+                            .accessibilityIdentifier("install-share")
+                    }
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                }
+                .multilineTextAlignment(.center)
+                .id(title)
+                .transition(.opacity.combined(with: .scale(0.95)))
+                Spacer()
+                actions
+                if !session.log.isEmpty { details }
+                Text("The app goes straight from RaySign to iOS. Only its name, bundle identifier and version are sent to api.palera.in, because iOS needs an online service to start an installation.")
+                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
             }
+            .animates(title)
+            .frame(maxWidth: 460)
+            .frame(maxWidth: .infinity)
+            .padding(Space.large)
+            .blurredScreen()
             .navigationTitle("Install")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
-        .task { await begin() }
-        .onChange(of: scenePhase) { _, phase in
-            // Back from the Settings app, where the certificate may just have been trusted.
-            if phase == .active, state == .untrusted { Task { await begin() } }
+        .sensoryFeedback(.success, trigger: isDone) { _, isDone in isDone }
+        // The button that opened this screen has a style of its own.
+        .buttonStyle(.automatic)
+        .onAppear { if !session.isActive(for: record) { session.start(record) } }
+        .onDisappear { session.screenClosed() }
+        .alert("\(app.name) isn't ready yet", isPresented: $opensTooEarly) { Button("OK") {} } message: {
+            Text("iOS may still be installing it. Its icon on the Home Screen shows the progress.")
         }
-        .onDisappear { install?.stop() }
+        .blurredSheet()
     }
 
-    private var progress: some View {
-        VStack(spacing: Space.large) {
-            Spacer()
-            RayDial(value: fraction, tint: state == .sent ? .green : .ray) {
-                VStack(spacing: Space.small) {
-                    AppIcon(url: icon, size: 64)
-                    Text(app.name).font(.headline).multilineTextAlignment(.center)
+    private var dial: some View {
+        RayDial(value: isDone ? 1 : share ?? 0, tint: isDone ? .green : .ray) {
+            VStack(spacing: Space.small) {
+                AppIcon(url: icon, size: 72)
+                    .breathes(state == .preparing || state == .waiting)
+                    .overlay(alignment: .bottomTrailing) {
+                        if isDone {
+                            Image(systemName: "checkmark.circle.fill").font(.title2)
+                                .symbolRenderingMode(.palette).foregroundStyle(.white, .green)
+                                .bouncesOnAppear()
+                                .offset(x: Space.small, y: Space.small)
+                                .transition(.scale.combined(with: .opacity))
+                        }
+                    }
+                Text(app.name).font(.headline).multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: 200)
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        switch state {
+        case .preparing, .sending, .installing: EmptyView()
+        case .waiting:
+            VStack(spacing: Space.small) {
+                Text(session.isTakingLong ? "iOS hasn't asked RaySign for the app yet. If you tapped Install, turn off any VPN or ad blocker, or use Safari." : "Nothing happened?")
+                    .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                HStack(spacing: Space.medium) {
+                    Button("Try again") { session.start(record) }
+                    Button("Use Safari", systemImage: "safari") { session.openSafari() }
                 }
-                .frame(maxWidth: 200)
+                .secondaryActionStyle()
             }
-            Text(title).font(.title3.weight(.semibold)).multilineTextAlignment(.center)
-            Text(detail).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
-            Spacer()
-            switch state {
-            case .failed, .waiting: Button("Try again") { Task { await begin() } }.secondaryActionStyle().controlSize(.large)
-            case .sent: Button("Done") { dismiss() }.primaryActionStyle().controlSize(.large)
-            default: EmptyView()
+        case .failed: Button("Try again") { session.start(record) }.primaryActionStyle().controlSize(.large)
+        case .installed, .sent:
+            HStack(spacing: Space.medium) {
+                if model.library.signedIPA(for: record) != nil { Button("Install again") { session.start(record) }.secondaryActionStyle() }
+                Button("Open") { opensTooEarly = !SystemApps.open(app.bundleIdentifier) }.primaryActionStyle().accessibilityIdentifier("open-app")
             }
-        }
-        .frame(maxWidth: 460)
-        .frame(maxWidth: .infinity)
-        .padding(Space.large)
-    }
-
-    private var fraction: Double {
-        switch state {
-        case .sending(let value): value
-        case .sent: 1
-        default: 0
+            .controlSize(.large)
         }
     }
 
-    private var title: LocalizedStringKey {
+    private var details: some View {
+        DisclosureGroup("Details") {
+            ScrollView {
+                Text(session.log.joined(separator: "\n")).font(.caption2.monospaced()).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 140)
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = session.log.joined(separator: "\n") }
+        }
+        .font(.subheadline)
+    }
+
+    private var isDone: Bool { state == .installed || state == .sent }
+
+    /// Each of the two steps goes from 0 to 1.
+    private var share: Double? {
         switch state {
-        case .checking, .untrusted: "Getting ready"
-        case .waiting: "Confirm the installation"
+        case .sending(let value), .installing(let value): value
+        default: nil
+        }
+    }
+
+    private var title: String {
+        switch state {
+        case .preparing: "Getting ready"
+        case .waiting: "Tap Install when iOS asks"
         case .sending: "Handing the app to iOS"
-        case .sent: "iOS has the app"
-        case .failed: "The app couldn't be handed to iOS"
+        case .installing: "iOS is installing the app"
+        case .installed: "iOS has finished"
+        case .sent: "Look at your Home Screen"
+        case .failed: "The installation didn't start"
         }
     }
 
     private var detail: String {
         switch state {
-        case .checking, .untrusted: " "
-        case .waiting: "iOS asks whether to install the app. Choose Install, and keep RaySign open."
-        case .sending: "Keep RaySign open until this finishes."
-        case .sent: "iOS checks the signature and installs the app. Look for it on your Home Screen. If iOS reports a problem there, check that the profile includes this device."
+        case .preparing: " "
+        case .waiting, .sending: "You can go to the Home Screen meanwhile. Don't close RaySign in the app switcher."
+        case .installing: "The icon on the Home Screen shows the same progress."
+        case .installed: "\(app.name) is on the Home Screen. If iOS reported a problem instead, check that the profile includes this device."
+        case .sent: "iOS has the app and finishes the installation there. If iOS reports a problem, check that the profile includes this device."
         case .failed(let reason): reason
         }
-    }
-
-    private func begin() async {
-        install?.stop()
-        install = nil
-        state = .checking
-        do {
-            let identity = try LocalIdentity.current(in: LocalIdentity.store)
-            guard try identity.isTrustedByDevice() else { return state = .untrusted }
-            let new = try await AppInstall(ipa: ipa, app: app, icon: icon, identity: identity) { sent in
-                Task { @MainActor in advance(to: sent) }
-            }
-            // The sheet can close while the server starts.
-            guard !Task.isCancelled else { return new.stop() }
-            install = new
-            state = .waiting
-            BackgroundTime.extend()
-            openURL(new.installerURL) { accepted in
-                if !accepted { state = .failed("iOS didn't open its installer. Device management or Screen Time may block installing apps.") }
-            }
-        } catch { state = .failed(error.localizedDescription) }
-    }
-
-    private func advance(to sent: Double) {
-        // Reports can arrive out of order.
-        if case .sending(let current) = state, sent < current { return }
-        if state != .sent { state = sent >= 1 ? .sent : .sending(sent) }
     }
 }

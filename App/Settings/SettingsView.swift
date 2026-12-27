@@ -4,44 +4,51 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
-    @AppStorage(Preference.appearance) private var appearance = Appearance.system
     @AppStorage(Preference.refreshesOnLaunch) private var refreshesOnLaunch = true
+    @AppStorage(Preference.ppqProtection) private var ppqProtection = false
     @AppStorage(Preference.requiresAuthentication) private var requiresAuthentication = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("Signing identities") {
-                    NavigationLink { CertificatesView() } label: {
-                        LabeledContent { Text(model.certificates.records.count, format: .number) } label: { Label("Certificates", systemImage: "person.badge.key") }
+                Group {
+                    Section {
+                        NavigationLink { AppearanceView() } label: { Label("Appearance", systemImage: "paintbrush") }
                     }
-                    NavigationLink { ProfilesView() } label: {
-                        LabeledContent { Text(model.profiles.profiles.count, format: .number) } label: { Label("Provisioning profiles", systemImage: "doc.badge.gearshape") }
+                    Section("Signing") {
+                        NavigationLink { CertificatesView() } label: {
+                            LabeledContent { Text(model.certificates.records.count, format: .number) } label: { Label("Certificates", systemImage: "person.badge.key") }
+                        }
+                        NavigationLink { SigningDefaultsView() } label: { Label("Signing options", systemImage: "slider.horizontal.3") }
+                    }
+                    Section {
+                        Toggle(isOn: $ppqProtection) { Label("PPQ Protection", systemImage: "shield.lefthalf.filled") }
+                    } footer: {
+                        Text("For free Apple Accounts; paid certificates ignore this setting. Some profiles make iOS ask Apple about each app, and signing a known app's identifier can get the account flagged. With this on, such apps get a random ending on their identifier. An app that is already installed then installs a second time, with its own data.")
+                    }
+                    Section {
+                        // A value, because the links on that page are values too: after a link with a view, SwiftUI opens the page twice.
+                        NavigationLink(value: SourceRoute.list) {
+                            LabeledContent { Text(model.sources.sources.count, format: .number) } label: { Label("Sources", systemImage: "square.stack.3d.up") }
+                        }
+                        Toggle(isOn: $refreshesOnLaunch) { Label("Refresh sources when RaySign opens", systemImage: "arrow.clockwise") }
+                    } header: { Text("Sources") } footer: { Text("Only catalogs are refreshed. Apps are never downloaded or updated automatically.") }
+                    Section {
+                        Toggle(isOn: Binding(get: { requiresAuthentication }, set: setAuthentication)) {
+                            Label("Require \(Self.biometryName) to sign", systemImage: "lock.shield")
+                        }
+                    } header: { Text("Security") } footer: {
+                        Text("Certificates and passwords are kept in the Keychain on this device only. They are never uploaded, synced or included in backups.")
+                    }
+                    Section {
+                        NavigationLink { AboutView() } label: { Label("About RaySign", systemImage: "info.circle") }
                     }
                 }
-                Section {
-                    Toggle(isOn: Binding(get: { requiresAuthentication }, set: setAuthentication)) {
-                        Label("Require \(Self.biometryName) to sign", systemImage: "lock.shield")
-                    }
-                } header: { Text("Security") } footer: {
-                    Text("Certificates and passwords are kept in the Keychain on this device only. They are never uploaded, synced or included in backups.")
-                }
-                Section {
-                    NavigationLink { TrustView().navigationTitle("Installing apps").navigationBarTitleDisplayMode(.inline) } label: {
-                        Label("Installing apps", systemImage: "square.and.arrow.down")
-                    }
-                }
-                Section("Appearance") {
-                    Picker("Appearance", selection: $appearance) { ForEach(Appearance.allCases) { Text($0.title) } }.pickerStyle(.segmented)
-                }
-                Section {
-                    Toggle(isOn: $refreshesOnLaunch) { Label("Refresh sources when RaySign opens", systemImage: "arrow.clockwise") }
-                } header: { Text("Sources") } footer: { Text("Only catalogs are refreshed. Apps are never downloaded or updated automatically.") }
-                Section {
-                    NavigationLink { AboutView() } label: { Label("About RaySign", systemImage: "info.circle") }
-                }
+                .blurredRows()
             }
+            .blurredScreen()
             .navigationTitle("Settings")
+            .sourceDestinations()
         }
     }
 

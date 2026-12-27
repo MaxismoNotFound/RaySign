@@ -2,6 +2,7 @@ import Foundation
 
 enum ProfileSelector {
     /// The user's choice wins. Otherwise the most specific valid profile that includes the certificate.
+    /// Nil when none covers the identifier.
     static func profile(
         for bundleIdentifier: String, selected: ProvisioningProfile, others: [ProvisioningProfile],
         certificateFingerprint: String, at date: Date = Date()

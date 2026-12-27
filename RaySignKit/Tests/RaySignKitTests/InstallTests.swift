@@ -1,66 +1,51 @@
-import Security
 import XCTest
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
 @testable import RaySignKit
 
 final class InstallTests: TemporaryFolderTestCase {
-    /// Trusts one authority for one test, the way iOS does after the user installed the profile.
-    private final class Trusting: NSObject, URLSessionDelegate {
-        let authority: Data
-        init(_ authority: Data) { self.authority = authority }
-
-        func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
-            guard let trust = challenge.protectionSpace.serverTrust, let anchor = SecCertificateCreateWithData(nil, authority as CFData) else { return (.cancelAuthenticationChallenge, nil) }
-            SecTrustSetAnchorCertificates(trust, [anchor] as CFArray)
-            return SecTrustEvaluateWithError(trust, nil) ? (.useCredential, URLCredential(trust: trust)) : (.cancelAuthenticationChallenge, nil)
-        }
-    }
-
     private let metadata = AppMetadata(bundleIdentifier: "app.raysign.sample", name: "A & B", version: "1.2", build: "3", minimumOSVersion: nil, executable: "Sample")
 
-    func testCertificateIsLimitedToThisDevice() throws {
-        let identity = try LocalIdentity()
-        XCTAssertTrue(try identity.isValid(at: Date()))
-        XCTAssertFalse(try identity.isTrustedByDevice(), "Nothing is trusted before the user agrees")
-        XCTAssertFalse(try identity.isValid(at: Date().addingTimeInterval(821 * 86_400)))
-
-        let other = try LocalIdentity()
-        XCTAssertNotEqual(identity.authority, other.authority)
-
-        let profile = try XCTUnwrap(PropertyListSerialization.propertyList(from: identity.trustProfile(), format: nil) as? [String: Any])
-        let payload = try XCTUnwrap((profile["PayloadContent"] as? [[String: Any]])?.first)
-        XCTAssertEqual(payload["PayloadType"] as? String, "com.apple.security.root")
-        XCTAssertEqual(payload["PayloadContent"] as? Data, identity.authority)
+    func testReadingTheProgressOfIOS() {
+        var progress = SystemInstallProgress()
+        XCTAssertEqual(progress.read(nil), .unknown)
+        XCTAssertEqual(progress.read(1), .unknown, "An older installation")
+        XCTAssertEqual(progress.read(0.3), .installing(0), "Still fetching")
+        guard case .installing(let half) = progress.read(0.75) else { return XCTFail("Must be installing") }
+        XCTAssertEqual(half, 0.5, accuracy: 0.001)
+        XCTAssertEqual(progress.read(0.7), .installing(half), "Never backwards")
+        XCTAssertEqual(progress.read(nil), .installing(half), "One gap is no end")
+        XCTAssertEqual(progress.read(0.95), .installing(1))
+        XCTAssertEqual(progress.read(0), .installing(1))
+        XCTAssertEqual(progress.read(nil), .ended)
     }
 
-    func testCertificateIsKeptAndReplacedWhenDamaged() throws {
-        let store = MemorySecretStore()
-        let first = try LocalIdentity.current(in: store)
-        XCTAssertEqual(try LocalIdentity.current(in: store).authority, first.authority)
-        try store.save(Data("damaged".utf8), for: "server")
-        XCTAssertNotEqual(try LocalIdentity.current(in: store).authority, first.authority)
+    /// iOS reports nothing for a moment between fetching an app and installing it.
+    func testAPauseBeforeInstallingIsNoEnd() {
+        var progress = SystemInstallProgress()
+        XCTAssertEqual(progress.read(0.6), .installing(0))
+        for _ in 0..<5 { XCTAssertEqual(progress.read(nil), .installing(0)) }
+        XCTAssertNotEqual(progress.read(0.7), .installing(0))
+
+        var small = SystemInstallProgress()
+        XCTAssertEqual(small.read(0.5), .installing(0))
+        XCTAssertTrue((0..<30).contains { _ in small.read(nil) == .ended }, "A small app can be done between two readings")
     }
 
-    func testServesManifestAndIPAOverTrustedHTTPS() async throws {
+    func testServesTheIPAAndTheSafariPage() async throws {
         let content = Data((0..<700_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
-        let ipa = try write(content, "app.ipa")
-        let identity = try LocalIdentity()
         let finished = expectation(description: "The whole IPA was sent")
-        let install = try await AppInstall(ipa: ipa, app: metadata, icon: nil, identity: identity) { if $0 == 1 { finished.fulfill() } }
+        let install = try AppInstall(ipa: write(content, "app.ipa"), app: metadata) { if $0 == 1 { finished.fulfill() } }
         defer { install.stop() }
 
-        XCTAssertEqual(install.installerURL.scheme, "itms-services")
-        let query = URLComponents(url: install.installerURL, resolvingAgainstBaseURL: false)?.queryItems
-        let address = try XCTUnwrap(query?.first { $0.name == "url" }?.value.flatMap(URL.init(string:)))
-        XCTAssertEqual(address.host, "localhost")
-
-        let session = URLSession(configuration: .ephemeral, delegate: Trusting(identity.authority), delegateQueue: nil)
+        let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
-        let manifest = try PropertyListSerialization.propertyList(from: await session.data(from: address).0, format: nil) as? [String: Any]
-        let item = try XCTUnwrap((manifest?["items"] as? [[String: Any]])?.first)
-        XCTAssertEqual((item["metadata"] as? [String: String])?["title"], "A & B")
-        XCTAssertEqual((item["metadata"] as? [String: String])?["bundle-identifier"], "app.raysign.sample")
-        let package = try XCTUnwrap((item["assets"] as? [[String: String]])?.first?["url"].flatMap(URL.init(string:)))
-
+        let manifest = try XCTUnwrap(query(install.installerURL, "url").flatMap(URL.init(string:)))
+        let package = try XCTUnwrap(query(manifest, "fetchurl").flatMap(URL.init(string:)))
+        XCTAssertEqual(package.host, "127.0.0.1", "The app must not leave this device")
         let (body, _) = try await session.data(from: package)
         XCTAssertEqual(body, content)
         await fulfillment(of: [finished], timeout: 10)
@@ -71,29 +56,107 @@ final class InstallTests: TemporaryFolderTestCase {
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 206)
         XCTAssertEqual(piece, content[300_000..<300_010])
 
-        let (_, missing) = try await session.data(from: address.deletingLastPathComponent().appendingPathComponent("other"))
+        let page = String(decoding: try await session.data(from: install.safariURL).0, as: UTF8.self)
+        XCTAssertTrue(page.contains(install.installerURL.absoluteString.replacingOccurrences(of: "&", with: "&amp;")))
+        XCTAssertTrue(page.contains("location.href ="), "The page starts the installation by itself")
+
+        let (_, missing) = try await session.data(from: package.deletingLastPathComponent().appendingPathComponent("other"))
         XCTAssertEqual((missing as? HTTPURLResponse)?.statusCode, 404)
     }
 
-    func testUntrustedDevicesRefuseTheServer() async throws {
-        let install = try await AppInstall(ipa: write(Data([1]), "app.ipa"), app: metadata, icon: nil, identity: LocalIdentity()) { _ in }
-        defer { install.stop() }
-        let address = try XCTUnwrap(URLComponents(url: install.installerURL, resolvingAgainstBaseURL: false)?.queryItems?.last?.value.flatMap(URL.init(string:)))
-        do {
-            _ = try await URLSession.shared.data(from: address)
-            XCTFail("An untrusted certificate was accepted")
-        } catch let error as URLError {
-            XCTAssertEqual(error.code, .serverCertificateUntrusted)
-        }
+    private func query(_ url: URL, _ name: String) -> String? {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value
     }
 
-    func testProfileIsServedForSafari() async throws {
-        let identity = try LocalIdentity()
-        let offer = try await TrustProfileOffer(identity)
-        defer { offer.stop() }
-        let (data, response) = try await URLSession.shared.data(from: offer.url)
-        XCTAssertEqual(response.mimeType, "application/x-apple-aspen-config")
-        XCTAssertNotNil(data.range(of: Data(identity.authority.base64EncodedString().prefix(40).utf8)))
+    /// iOS reads slower than the server writes. Closing too early would cut off the end of the app.
+    func testASlowReaderGetsEverything() async throws {
+        let content = Data((0..<6_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let events = EventLog()
+        let install = try AppInstall(ipa: write(content, "app.ipa"), app: metadata, onProgress: { _ in }, onEvent: { events.add($0) })
+        defer { install.stop() }
+        let package = install.safariURL.deletingLastPathComponent().appendingPathComponent("app.ipa")
+
+        let client = try connect(package)
+        defer { close(client) }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        var received = Data(), piece = [UInt8](repeating: 0, count: 64 << 10)
+        while case let count = recv(client, &piece, piece.count, 0), count > 0 {
+            received.append(contentsOf: piece[..<count])
+            try await Task.sleep(nanoseconds: 2_000_000)
+        }
+        let end = try XCTUnwrap(received.range(of: Data("\r\n\r\n".utf8)))
+        XCTAssertEqual(received[end.upperBound...].count, content.count)
+        XCTAssertTrue(received[end.upperBound...].elementsEqual(content))
+        XCTAssertTrue(events.lines.contains { $0.hasPrefix("GET app.ipa whole file → 200 OK") }, "\(events.lines)")
+        XCTAssertFalse(events.lines.joined().contains(package.deletingLastPathComponent().lastPathComponent), "The folder stays secret")
+    }
+
+    /// Several parts at once, while another connection does nothing.
+    func testPartsInAnyOrderCountOnce() async throws {
+        let content = Data((0..<1_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let finished = expectation(description: "Every byte was sent")
+        let progress = EventLog()
+        let install = try AppInstall(ipa: write(content, "app.ipa"), app: metadata) { sent in
+            progress.add("\(sent)")
+            if sent == 1 { finished.fulfill() }
+        }
+        defer { install.stop() }
+        let package = install.safariURL.deletingLastPathComponent().appendingPathComponent("app.ipa")
+        let idle = try connect(package, sends: false)
+        defer { close(idle) }
+
+        var last = URLRequest(url: package)
+        last.setValue("bytes=600000-", forHTTPHeaderField: "Range")
+        let (end, _) = try await URLSession.shared.data(for: last)
+        XCTAssertEqual(end, content[600_000...])
+        XCTAssertFalse(progress.lines.contains("1.0"), "The last byte alone doesn't mean that iOS has everything")
+        await withTaskGroup(of: Void.self) { group in
+            for start in stride(from: 0, to: 600_000, by: 200_000) {
+                group.addTask {
+                    var part = URLRequest(url: package)
+                    part.setValue("bytes=\(start)-\(start + 199_999)", forHTTPHeaderField: "Range")
+                    let data = try? await URLSession.shared.data(for: part).0
+                    XCTAssertEqual(data, content[start..<(start + 200_000)])
+                }
+            }
+        }
+        await fulfillment(of: [finished], timeout: 10)
+    }
+
+    func testAStoppedServerIsGone() async throws {
+        let install = try AppInstall(ipa: write(Data([1]), "app.ipa"), app: metadata) { _ in }
+        let address = install.safariURL
+        close(try connect(address))
+        install.stop()
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertThrowsError(try connect(address))
+    }
+
+    private func connect(_ url: URL, sends: Bool = true) throws -> Int32 {
+        #if canImport(Darwin)
+        let client = socket(AF_INET, SOCK_STREAM, 0)
+        #else
+        let client = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+        #endif
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_port = UInt16(try XCTUnwrap(url.port)).bigEndian
+        let status = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                #if canImport(Darwin)
+                Darwin.connect(client, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                #else
+                Glibc.connect(client, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                #endif
+            }
+        }
+        guard status == 0 else { close(client); throw URLError(.cannotConnectToHost) }
+        if sends {
+            let request = "GET \(url.path) HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+            XCTAssertEqual(send(client, request, request.utf8.count, 0), request.utf8.count)
+        }
+        return client
     }
 
     func testRanges() {
@@ -105,4 +168,11 @@ final class InstallTests: TemporaryFolderTestCase {
             XCTAssertNil(InstallServer.range(bad, size: 10), bad)
         }
     }
+}
+
+private final class EventLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [String] = []
+    var lines: [String] { lock.withLock { all } }
+    func add(_ line: String) { lock.withLock { all.append(line) } }
 }

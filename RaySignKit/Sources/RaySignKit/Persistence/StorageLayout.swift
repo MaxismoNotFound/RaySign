@@ -23,6 +23,7 @@ public struct StorageLayout: Sendable {
     var library: URL { root.appendingPathComponent("library.json") }
     var sources: URL { root.appendingPathComponent("sources.json") }
     var profileFolder: URL { root.appendingPathComponent("Profiles", isDirectory: true) }
+    var dylibFolder: URL { root.appendingPathComponent("Dylibs", isDirectory: true) }
     var catalogFolder: URL { root.appendingPathComponent("Catalogs", isDirectory: true) }
     var iconFolder: URL { root.appendingPathComponent("Icons", isDirectory: true) }
     var importedFolder: URL { root.appendingPathComponent("Imported", isDirectory: true) }

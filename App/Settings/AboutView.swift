@@ -18,21 +18,27 @@ struct AboutView: View {
                 .frame(maxWidth: 300).frame(maxWidth: .infinity)
             }
             .listRowBackground(Color.clear)
-            Section("How it works") {
-                Text("Apps are signed on this device. The original IPA is never changed, and a signed IPA is saved only after every signature in it was verified.")
-                Text("Signed apps are installed by iOS itself, which fetches them from RaySign on this device. Nothing is sent to a server.")
-                Text("iOS doesn't let apps see which apps are installed, and App Store downloads are encrypted, so they can't be re-signed.")
-            }
-            Section("Licenses") {
-                ForEach(License.all) { license in
-                    NavigationLink(license.name) {
-                        ScrollView { Text(license.text).font(.footnote.monospaced()).textSelection(.enabled).padding() }
-                            .navigationTitle(license.name)
-                            .navigationBarTitleDisplayMode(.inline)
+            Group {
+                Section("How it works") {
+                    Text("Apps are signed on this device. The original IPA is never changed, and a signed IPA is saved only after every signature in it was verified.")
+                    Text("Signed apps are installed by iOS itself, which fetches them from RaySign on this device. The apps never leave it: only their name, identifier and version go to api.palera.in, which iOS needs to start an installation.")
+                    Text("Pictures and details from the App Store come from Apple. To find them, RaySign sends Apple the bundle identifiers of the apps on the Home screen and of those whose page you open, also from your library.")
+                    Text("iOS doesn't let apps see which apps are installed, and App Store downloads are encrypted, so they can't be re-signed.")
+                }
+                Section("Licenses") {
+                    ForEach(License.all) { license in
+                        NavigationLink(license.name) {
+                            ScrollView { Text(license.text).font(.footnote.monospaced()).textSelection(.enabled).padding() }
+                                .blurredScreen()
+                                .navigationTitle(license.name)
+                                .navigationBarTitleDisplayMode(.inline)
+                        }
                     }
                 }
             }
+            .blurredRows()
         }
+        .blurredScreen()
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -72,6 +72,39 @@ final class UpdateTests: XCTestCase {
     }
 }
 
+final class RedownloadTests: XCTestCase {
+    private func find(_ version: String?, build: String? = nil, offered: String = "2.0", origin: Bool = true, isLoaded: Bool = true, isAdded: Bool = true) throws -> Redownload {
+        let url = try XCTUnwrap(URL(string: "https://a.com"))
+        let app = LibraryApp(
+            id: UUID(), metadata: AppMetadata(bundleIdentifier: "app.raysign.sample", name: "Sample", version: version, build: build, minimumOSVersion: nil, executable: "S"),
+            nested: [], isEncrypted: false, archiveSize: 0, digest: "", importedAt: Date(),
+            origin: origin ? AppOrigin(sourceURL: url, sourceName: "A") : nil
+        )
+        return try Redownload.find(
+            app, sources: isAdded ? [SourceRecord(url: url, name: "A", addedAt: Date())] : [],
+            catalogs: isLoaded ? [url: try SourceParser.parse(SourceTests.source(version: offered))] : [:]
+        )
+    }
+
+    func testFindsTheSameVersion() throws {
+        XCTAssertEqual(try find("2.0").source.name, "A")
+        XCTAssertEqual(try find("2").app.bundleIdentifier, "app.raysign.sample", "Another way to write the version")
+        XCTAssertNoThrow(try find("2.0", build: "1"), "The build only decides between several")
+        XCTAssertNoThrow(try find("nightly", offered: "nightly"), "A version that can't be compared can still be the same")
+    }
+
+    func testSaysWhyItCannot() throws {
+        func assert(_ problem: Redownload.Problem, _ find: @autoclosure () throws -> Redownload, line: UInt = #line) {
+            XCTAssertThrowsError(try find(), line: line) { XCTAssertEqual($0 as? Redownload.Problem, problem, line: line) }
+        }
+        assert(.notFromSource, try find("2.0", origin: false))
+        assert(.sourceRemoved("A"), try find("2.0", isAdded: false))
+        assert(.sourceNotLoaded("A"), try find("2.0", isLoaded: false))
+        assert(.notListed("A"), try find("3.0"))
+        assert(.notListed("A"), try find(nil))
+    }
+}
+
 final class LibraryTests: TemporaryFolderTestCase {
     @MainActor
     func testImportHistoryAndRemoval() async throws {
@@ -112,6 +145,88 @@ final class LibraryTests: TemporaryFolderTestCase {
         try reloaded.remove(app.id, keepingRecord: false)
         XCTAssertTrue(LibraryManager(layout: layout).apps.isEmpty)
         XCTAssertEqual(reloaded.storageUsed, 0)
+    }
+
+    /// A signed app: the library, the entry and the record of the signed copy.
+    @MainActor
+    private func signedApp(_ name: String) async throws -> (LibraryManager, LibraryApp, SigningRecord) {
+        let layout = try StorageLayout(root: folder.appendingPathComponent(name))
+        let library = LibraryManager(layout: layout)
+        let app = try await library.add(Fixture.url("sample.ipa"))
+        let result = SigningResult(output: folder, metadata: app.metadata, verification: VerificationReport(), removedEntitlements: [:])
+        let record = SigningRecord(
+            configuration: SigningConfiguration(certificateID: UUID(), profileID: "p", options: SigningOptions()),
+            certificateName: "C", profileName: "P", outcome: .succeeded(SignedApp(result))
+        )
+        try FileManager.default.createDirectory(at: layout.signedFolder, withIntermediateDirectories: true)
+        try Data("ipa".utf8).write(to: library.signedURL(record.id))
+        try library.record(record, for: app.id)
+        return (library, app, record)
+    }
+
+    @MainActor
+    func testCleaningUpKeepsWhatIsStillNeeded() async throws {
+        for cleanup in Cleanup.allCases {
+            let (library, app, record) = try await signedApp(cleanup.rawValue)
+            try library.cleanUpAfterSigning(app.id, cleanup)
+            XCTAssertEqual(library.ipa(for: app) != nil, cleanup == .nothing, "\(cleanup)")
+            XCTAssertNotNil(library.signedIPA(for: record), "\(cleanup): the app isn't installed yet")
+            try library.cleanUpAfterInstalling(app.id, cleanup)
+            XCTAssertEqual(library.signedIPA(for: record) != nil, cleanup == .nothing || cleanup == .original, "\(cleanup)")
+            XCTAssertEqual(library.app(app.id)?.history.count, cleanup == .everything ? nil : 1, "\(cleanup)")
+        }
+    }
+
+    @MainActor
+    func testInstalledAppsAreRememberedAndReplaced() async throws {
+        let (library, app, _) = try await signedApp("installed")
+        XCTAssertNil(library.app(app.id)?.installation)
+        try library.setInstalled(app.id, as: "com.example.signed")
+        let reloaded = LibraryManager(layout: try StorageLayout(root: folder.appendingPathComponent("installed")))
+        XCTAssertEqual(reloaded.app(app.id)?.installation?.bundleIdentifier, "com.example.signed")
+
+        let newer = try await reloaded.add(try await SigningTests.resigned(in: folder))
+        XCTAssertNotEqual(newer.id, app.id)
+        try reloaded.setInstalled(newer.id, as: "com.example.other")
+        XCTAssertNotNil(reloaded.app(app.id)?.installation, "Another identifier replaces nothing")
+        try reloaded.setInstalled(newer.id, as: "com.example.signed")
+        XCTAssertNil(reloaded.app(app.id)?.installation, "iOS keeps one app per identifier")
+        try reloaded.setInstalled(newer.id, as: nil)
+        XCTAssertNil(reloaded.app(newer.id)?.installation)
+    }
+
+    /// The new fields are missing in files that earlier versions saved.
+    @MainActor
+    func testLibrariesOfEarlierVersionsStillOpen() async throws {
+        let (_, app, _) = try await signedApp("old")
+        let file = folder.appendingPathComponent("old/library.json")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertFalse(text.contains("installation") || text.contains("ppqSuffix"), "An unset field isn't written, so this file looks like an old one")
+        let reloaded = LibraryManager(layout: try StorageLayout(root: folder.appendingPathComponent("old")))
+        XCTAssertNil(reloaded.loadProblem)
+        XCTAssertEqual(reloaded.app(app.id)?.history.count, 1)
+    }
+
+    /// A source may serve another file for the same version, for example after signing it again.
+    @MainActor
+    func testRestoringPutsAnotherFileOfTheSameVersionUnderTheRecord() async throws {
+        let (library, app, _) = try await signedApp("restored")
+        try library.setInstalled(app.id, as: "com.example.signed")
+        let other = try await SigningTests.resigned(in: folder)
+        let separate = try await library.add(other, restoring: app.id)
+        XCTAssertNotEqual(separate.id, app.id, "The record still has its own file")
+        try library.remove(separate.id, keepingRecord: false)
+
+        try library.remove(app.id, keepingRecord: true)
+        let restored = try await library.add(other, restoring: app.id)
+        XCTAssertEqual(restored.id, app.id)
+        XCTAssertNotEqual(restored.digest, app.digest)
+        XCTAssertEqual(library.apps, [restored])
+        XCTAssertNotNil(library.ipa(for: restored))
+        XCTAssertNotNil(library.icon(for: restored))
+        XCTAssertEqual(restored.history.count, 1)
+        XCTAssertNotNil(restored.installation)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("restored/Imported").path).count, 1)
     }
 
     @MainActor

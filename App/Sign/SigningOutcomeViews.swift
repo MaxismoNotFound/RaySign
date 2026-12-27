@@ -15,9 +15,11 @@ struct SigningProgressView: View {
                 VStack(spacing: 2) {
                     Text(fraction, format: .percent.precision(.fractionLength(0)))
                         .font(.system(.largeTitle, design: .rounded).weight(.bold)).monospacedDigit()
+                        .contentTransition(.numericText(value: fraction))
                     Text(progress?.phase.title ?? "Opening the certificate").font(.headline)
                     Text(progress?.detail ?? " ").font(.footnote).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
+                .animates(fraction)
                 .frame(maxWidth: 240)
             }
             .accessibilityElement(children: .combine)
@@ -48,6 +50,7 @@ extension SigningProgress.Phase {
 
 struct SigningResultView: View {
     @Environment(AppModel.self) private var model
+    @AppStorage(Preference.installsAfterSigning) private var installsAfterSigning = false
     let record: SigningRecord
 
     var body: some View {
@@ -56,22 +59,25 @@ struct SigningResultView: View {
                 Section {
                     RayDial(value: 1, tint: .green) {
                         VStack(spacing: Space.tiny) {
-                            Image(systemName: "checkmark.seal.fill").font(.largeTitle).foregroundStyle(.green)
-                            Text("Signed and verified").font(.title2.weight(.semibold)).accessibilityIdentifier("signing-result")
+                            Image(systemName: "checkmark.seal.fill").font(.largeTitle).foregroundStyle(.green).bouncesOnAppear()
+                            Text(record.isSigned ? "Signed and verified" : "Modified, not signed").font(.title2.weight(.semibold)).accessibilityIdentifier("signing-result")
                             Text(app.metadata.name).foregroundStyle(.secondary)
                         }
                     }
                     .frame(maxWidth: 340).frame(maxWidth: .infinity)
                 }
                 .listRowBackground(Color.clear)
-                Section { ExportButton(record: record) }
-                SignedAppFacts(app: app)
+                Group {
+                    Section { ExportButton(record: record) }
+                    SignedAppFacts(app: app)
+                }
+                .blurredRows()
             }
         }
         .floatingBar {
             HStack(spacing: Space.medium) {
-                Button("Done") { model.signing.reset() }.secondaryActionStyle()
-                InstallButton(record: record, fillsWidth: true).primaryActionStyle()
+                Button("Done") { model.signing.reset(); model.showsSigning = false }.secondaryActionStyle()
+                InstallButton(record: record, fillsWidth: true, opensAtOnce: installsAfterSigning).primaryActionStyle()
             }
             .controlSize(.large)
         }
@@ -82,10 +88,13 @@ struct SignedAppFacts: View {
     let app: SignedApp
 
     var body: some View {
-        Section("Verification") {
-            LabeledContent("Binaries checked", value: app.verification.binaries.formatted())
-            LabeledContent("Bundles checked", value: app.verification.bundles.formatted())
-            LabeledContent("Files checked", value: app.verification.sealedFiles.formatted())
+        // Apps that were only modified have no signature to check.
+        if app.verification != VerificationReport() {
+            Section("Verification") {
+                LabeledContent("Binaries checked", value: app.verification.binaries.formatted())
+                LabeledContent("Bundles checked", value: app.verification.bundles.formatted())
+                LabeledContent("Files checked", value: app.verification.sealedFiles.formatted())
+            }
         }
         if !app.removedEntitlements.isEmpty {
             Section {
@@ -110,7 +119,7 @@ struct SigningFailureView: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("The app wasn't signed", systemImage: "xmark.octagon")
+            Label("The app wasn't signed", systemImage: "xmark.octagon").bouncesOnAppear()
         } description: {
             Text(reason).textSelection(.enabled)
         } actions: {

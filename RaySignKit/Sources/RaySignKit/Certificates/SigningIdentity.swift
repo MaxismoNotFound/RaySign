@@ -7,6 +7,7 @@ public enum CertificateError: LocalizedError, Equatable {
     case missingPrivateKey
     case missingCertificate
     case keyMismatch
+    case notInProfile
     case unreadable(String)
 
     public var errorDescription: String? {
@@ -16,6 +17,7 @@ public enum CertificateError: LocalizedError, Equatable {
         case .missingPrivateKey: "This file has a certificate but no private key. Export it again with the key included."
         case .missingCertificate: "This file has a private key but no matching certificate."
         case .keyMismatch: "The private key doesn't belong to the certificate."
+        case .notInProfile: "This provisioning profile doesn't include the certificate."
         case .unreadable(let reason): "The certificate couldn't be read. \(reason)"
         }
     }

@@ -4,9 +4,9 @@ import SwiftUI
 /// system; these helpers are only for RaySign's own floating controls.
 extension View {
     @ViewBuilder
-    func glassSurface(in shape: some Shape, interactive: Bool = false) -> some View {
+    func glassSurface(in shape: some Shape, tint: Color? = nil) -> some View {
         if #available(iOS 26, *) {
-            glassEffect(.regular.interactive(interactive), in: shape)
+            glassEffect(.regular.tint(tint).interactive(), in: shape)
         } else {
             background(.regularMaterial, in: shape)
         }
@@ -23,8 +23,8 @@ extension View {
     }
 
     @ViewBuilder
-    func minimizesTabBarOnScroll() -> some View {
-        if #available(iOS 26, *) { tabBarMinimizeBehavior(.onScrollDown) } else { self }
+    func keepsTabBarExpanded() -> some View {
+        if #available(iOS 26, *) { tabBarMinimizeBehavior(.never) } else { self }
     }
 
     /// A control that floats above scrolling content, with a soft edge where iOS supports it.
@@ -41,12 +41,11 @@ extension View {
 }
 
 extension Color {
-    /// In code instead of the asset catalog, because xtool can't compile asset catalogs.
-    static let ray = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 1, green: 0x8A / 255, blue: 0x3D / 255, alpha: 1)
-            : UIColor(red: 0xC8 / 255, green: 0x4B / 255, blue: 0, alpha: 1)
-    })
+    /// The color a source states as text, such as "#C84B00".
+    init?(hex: String?) {
+        guard let digits = hex?.drop(while: { $0 == "#" }), digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
+        self.init(red: Double(value >> 16 & 0xFF) / 255, green: Double(value >> 8 & 0xFF) / 255, blue: Double(value & 0xFF) / 255)
+    }
 }
 
 enum Space {

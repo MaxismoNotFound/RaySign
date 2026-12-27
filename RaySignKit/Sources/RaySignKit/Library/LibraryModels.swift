@@ -37,6 +37,8 @@ public struct SigningRecord: Codable, Hashable, Identifiable, Sendable {
     }
 
     public var signedApp: SignedApp? { if case .succeeded(let app) = outcome { app } else { nil } }
+    /// False for apps that were only modified: iOS refuses them until another tool has signed them.
+    public var isSigned: Bool { signedApp != nil && configuration.options.signs }
 }
 
 public struct SignedApp: Codable, Hashable, Sendable {
@@ -62,6 +64,24 @@ public struct AppOrigin: Codable, Hashable, Sendable {
     }
 }
 
+/// The last time iOS installed the app from RaySign. iOS doesn't tell whether the app is still there.
+public struct Installation: Codable, Hashable, Sendable {
+    public let date: Date
+    /// The identifier the signed app has, which decides what it replaces on the device.
+    public let bundleIdentifier: String
+}
+
+/// What RaySign deletes by itself to save space.
+public enum Cleanup: String, CaseIterable, Sendable {
+    case nothing
+    /// The imported IPA, after signing. The signed copy stays, so the app can be installed again.
+    case original
+    /// Also the signed copies, after installing. The record stays.
+    case files
+    /// Also the record.
+    case everything
+}
+
 public struct LibraryApp: Codable, Hashable, Identifiable, Sendable {
     public let id: UUID
     /// Facts from the original IPA, before any signing option changed them.
@@ -74,6 +94,8 @@ public struct LibraryApp: Codable, Hashable, Identifiable, Sendable {
     public let origin: AppOrigin?
     /// Newest first.
     public internal(set) var history: [SigningRecord] = []
+    /// Optional, so libraries saved before this existed still open.
+    public internal(set) var installation: Installation?
 
     /// The configuration of the last successful signing, or of the last attempt.
     public var lastConfiguration: SigningConfiguration? {

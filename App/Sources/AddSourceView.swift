@@ -13,26 +13,30 @@ struct AddSourceView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    TextField("https://example.com/apps.json", text: $text, axis: .vertical)
-                        .lineLimit(3...10)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .focused($isFocused)
-                        .accessibilityLabel("Source addresses")
-                    PasteButton(payloadType: String.self) { values in
-                        Task { @MainActor in text = ([text] + values).filter { !$0.isEmpty }.joined(separator: "\n") }
+                Group {
+                    Section {
+                        TextField("https://example.com/apps.json", text: $text, axis: .vertical)
+                            .lineLimit(3...10)
+                            .keyboardType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($isFocused)
+                            .accessibilityLabel("Source addresses")
+                        PasteButton(payloadType: String.self) { values in
+                            Task { @MainActor in text = ([text] + values).filter { !$0.isEmpty }.joined(separator: "\n") }
+                        }
+                    } footer: {
+                        Text("Enter one address per line. Only add sources you trust: RaySign checks the file format, not the apps.")
                     }
-                } footer: {
-                    Text("Enter one address per line. Only add sources you trust: RaySign checks the file format, not the apps.")
-                }
-                if !problems.isEmpty {
-                    Section("Not added") {
-                        ForEach(problems, id: \.self) { Label($0, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+                    if !problems.isEmpty {
+                        Section("Not added") {
+                            ForEach(problems, id: \.self) { Label($0, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+                        }
                     }
                 }
+                .blurredRows()
             }
+            .blurredScreen()
             .navigationTitle("Add source")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -47,6 +51,7 @@ struct AddSourceView: View {
         }
         .interactiveDismissDisabled(isAdding)
         .presentationDetents([.medium, .large])
+        .blurredSheet()
     }
 
     private func add() async {
@@ -62,9 +67,6 @@ struct AddSourceView: View {
         problems = messages
         // Only what failed stays in the field, ready to correct.
         text = failed.joined(separator: "\n")
-        if failed.isEmpty {
-            model.tab = .sources
-            dismiss()
-        }
+        if failed.isEmpty { dismiss() }
     }
 }

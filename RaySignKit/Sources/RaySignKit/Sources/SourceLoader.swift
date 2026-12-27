@@ -11,12 +11,11 @@ public protocol SourceLoading: Sendable {
 }
 
 public struct SourceLoader: SourceLoading {
-    static let maximumBytes = 20 << 20
     private let session: URLSession
 
     public init(configuration: URLSessionConfiguration = .ephemeral) {
+        // Only for silence. A large source may take as long as it needs.
         configuration.timeoutIntervalForRequest = 20
-        configuration.timeoutIntervalForResource = 60
         // RaySign keeps its own copy and revalidates it with the ETag.
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.httpCookieStorage = nil
@@ -28,19 +27,12 @@ public struct SourceLoader: SourceLoading {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         do {
-            let (bytes, response) = try await session.bytes(for: request, delegate: SecureRedirects())
+            let (data, response) = try await session.data(for: request, delegate: SecureRedirects())
             guard let response = response as? HTTPURLResponse else { throw SourceError.unreachable("") }
             if response.statusCode == 304, etag != nil { return .notModified }
             guard response.statusCode == 200 else {
                 // The delegate stops redirects to insecure addresses, which leaves the redirect itself as the answer.
                 throw (300..<400).contains(response.statusCode) ? SourceError.insecureURL : SourceError.badStatus(response.statusCode)
-            }
-            guard response.expectedContentLength <= Int64(Self.maximumBytes) else { throw SourceError.tooLarge }
-            var data = Data()
-            data.reserveCapacity(max(0, Int(response.expectedContentLength)))
-            for try await byte in bytes {
-                data.append(byte)
-                if data.count > Self.maximumBytes { throw SourceError.tooLarge }
             }
             return .content(data, etag: response.value(forHTTPHeaderField: "ETag"))
         } catch let error as URLError {

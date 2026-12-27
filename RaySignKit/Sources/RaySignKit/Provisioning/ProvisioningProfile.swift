@@ -32,6 +32,8 @@ public struct ProvisioningProfile: Sendable, Hashable, Identifiable {
     public let distribution: Distribution
     public let certificateFingerprints: [String]
     public let isAppleSigned: Bool
+    /// Apps signed with this profile ask Apple's PPQ service for permission when they open.
+    public let hasPPQCheck: Bool
     /// The original file, embedded unchanged when signing.
     public let data: Data
     let entitlementsXML: Data
@@ -75,6 +77,7 @@ public struct ProvisioningProfile: Sendable, Hashable, Identifiable {
         }
         certificateFingerprints = (plist["DeveloperCertificates"] as? [Data] ?? []).map(\.sha256Hex)
         isAppleSigned = message.isAppleTrusted
+        hasPPQCheck = plist["PPQCheck"] as? Bool ?? false
         self.data = data
         entitlementsXML = try PropertyListFile.xml(entitlements)
     }
@@ -87,12 +90,24 @@ public struct ProvisioningProfile: Sendable, Hashable, Identifiable {
     public var bundleIdentifierPattern: String { String(applicationIdentifier.dropFirst(applicationIdentifierPrefix.count + 1)) }
     public var isWildcard: Bool { bundleIdentifierPattern.hasSuffix("*") }
 
+    /// Apple's free accounts get profiles for seven days, paid ones and enterprises for about a year.
+    public var isPaid: Bool { createdAt.map { expiresAt.timeIntervalSince($0) > 8 * 86_400 } ?? false }
+    /// Paid certificates ignore PPQ Protection.
+    public var usesPPQProtection: Bool { hasPPQCheck && !isPaid }
+
     public func isExpired(at date: Date = Date()) -> Bool { date >= expiresAt }
 
     public func covers(bundleIdentifier: String) -> Bool {
         let pattern = bundleIdentifierPattern
         guard pattern.hasSuffix("*") else { return pattern == bundleIdentifier }
         return bundleIdentifier.hasPrefix(pattern.dropLast()) && bundleIdentifier.count >= pattern.count
+    }
+
+    /// `identifier` when this profile covers it, otherwise the closest one that it does cover.
+    public func permittedIdentifier(for identifier: String) -> String {
+        if covers(bundleIdentifier: identifier) { return identifier }
+        // Keeping the whole identifier keeps apps apart: with equal ones, iOS replaces one app with the other.
+        return isWildcard ? bundleIdentifierPattern.dropLast() + identifier : bundleIdentifierPattern
     }
 
     public func contains(certificateFingerprint: String) -> Bool { certificateFingerprints.contains(certificateFingerprint) }

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs the package tests on Linux: bash Scripts/linux-tests/run.sh [swift test arguments]. See docs/BUILDING.md.
-# Works on a copy, where small replacements stand in for Apple's modules. Left out: installing
-# (Network), the revocation check (Security), the check with Apple's codesign, and iOS backups.
+# Works on a copy, where small replacements stand in for Apple's modules. Left out: the revocation
+# check (Security), the check with Apple's codesign, and iOS backups.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -10,10 +10,10 @@ copy="$HOME/raysign-tests"
 sources="$copy/Sources"
 
 mkdir -p "$sources"/{OpenSSL/include,CryptoKit,Security,sign-sample} "$copy/Tests"
-rsync -a --delete --exclude=/RaySignKit/Install --exclude=/RaySignKit/Certificates/RevocationChecker.swift \
+rsync -a --delete --exclude=/RaySignKit/Certificates/RevocationChecker.swift \
     --filter='P /OpenSSL' --filter='P /CryptoKit' --filter='P /Security' --filter='P /sign-sample' \
     --filter='P /RaySignKit/LinuxSupport.swift' "$kit/Sources/" "$sources/"
-rsync -a --delete --exclude=InstallTests.swift "$kit/Tests/" "$copy/Tests/"
+rsync -a --delete "$kit/Tests/" "$copy/Tests/"
 rsync -a "$here/Package.swift" "$copy/"
 rsync -a "$here/CryptoKit.swift" "$sources/CryptoKit/"
 rsync -a "$here/Security.swift" "$sources/Security/"

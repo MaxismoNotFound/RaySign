@@ -27,8 +27,11 @@ targets:
     platform: iOS
     sources:
       - path: App
-        excludes: ["Resources/Licenses", "Info.plist"]
+        excludes: ["Resources/Licenses", "Resources/ElleKit", "Info.plist"]
       - path: App/Resources/Licenses
+        type: folder
+        buildPhase: resources
+      - path: App/Resources/ElleKit
         type: folder
         buildPhase: resources
     dependencies: [{package: RaySignKit}]

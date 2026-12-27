@@ -38,7 +38,7 @@ cd "$copy"
 xtool dev build --ipa --configuration "$configuration"
 
 unzip -qop xtool/RaySign.ipa Payload/RaySign.app/RaySign > "$copy/xtool/binary"
-built=$(llvm-objdump --macho --private-headers "$copy/xtool/binary" | awk '$1 == "sdk" { print $2; exit }')
+built=$(llvm-objdump --macho --private-headers "$copy/xtool/binary" | awk '$1 == "sdk" && !sdk { sdk = $2 } END { print sdk }')
 [[ $built == "$sdk" ]] || { echo "The app was linked for SDK $built instead of $sdk." >&2; exit 1; }
 cp xtool/RaySign.ipa "$project/xtool/RaySign-$configuration.ipa"
 echo "Copied to xtool/RaySign-$configuration.ipa, built with the iOS $sdk SDK"

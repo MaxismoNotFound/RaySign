@@ -7,7 +7,6 @@ public enum SourceError: LocalizedError, Equatable {
     case offline
     case unreachable(String)
     case badStatus(Int)
-    case tooLarge
     case notJSON
     case notASource(String)
 
@@ -20,7 +19,6 @@ public enum SourceError: LocalizedError, Equatable {
         case .unreachable(let reason): "The server couldn't be reached. \(reason)"
         case .badStatus(404): "The server has no source at this address (error 404)."
         case .badStatus(let code): "The server answered with error \(code)."
-        case .tooLarge: "The source file is too large."
         case .notJSON: "The server didn't return a source file. Check the address."
         case .notASource(let reason): "This file isn't a valid AltStore source: \(reason)."
         }
@@ -30,14 +28,11 @@ public enum SourceError: LocalizedError, Equatable {
 /// Reads the AltStore source format, including the older single-version layout. Broken entries are
 /// skipped and reported, so one bad app doesn't hide the others.
 public enum SourceParser {
-    private static let maximumApps = 20_000
-
     public static func parse(_ data: Data) throws -> SourceCatalog {
         guard let object = try? JSONSerialization.jsonObject(with: data, options: [.json5Allowed]) else { throw SourceError.notJSON }
         guard let root = object as? [String: Any] else { throw SourceError.notASource("it has no top-level object") }
         guard let name = text(root["name"], limit: 200) else { throw SourceError.notASource("it has no name") }
         guard let list = root["apps"] as? [Any] else { throw SourceError.notASource("it has no app list") }
-        guard list.count <= maximumApps else { throw SourceError.tooLarge }
 
         var issues: [String] = []
         var apps: [SourceApp] = []
@@ -141,13 +136,19 @@ public enum SourceParser {
         case let number as NSNumber where CFGetTypeID(number) != CFBooleanGetTypeID(): raw = number.stringValue
         default: return nil
         }
+        let cleaned = withoutHidden(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleaned.isEmpty { return nil }
+        return cleaned.utf8.count <= limit ? cleaned : String(cleaned.prefix(limit))
+    }
+
+    private static func withoutHidden(_ text: String) -> String {
+        // Characters outside of ASCII are only hidden after this first byte. Most text has nothing to remove.
+        guard text.utf8.contains(where: { $0 == 0xE2 || $0 == 127 || ($0 < 32 && $0 != 9 && $0 != 10) }) else { return text }
         // Direction overrides could disguise a name or an address.
         let hidden: ClosedRange<UInt32> = 0x202A...0x202E, isolates: ClosedRange<UInt32> = 0x2066...0x2069
-        let scalars = raw.unicodeScalars.filter {
+        return String(String.UnicodeScalarView(text.unicodeScalars.filter {
             !hidden.contains($0.value) && !isolates.contains($0.value) && ($0.value >= 32 || $0 == "\n" || $0 == "\t") && $0.value != 127
-        }
-        let cleaned = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? nil : String(cleaned.prefix(limit))
+        }))
     }
 
     private static func secureURL(_ value: Any?) -> URL? {
@@ -158,12 +159,21 @@ public enum SourceParser {
 
     static func date(_ value: Any?) -> Date? {
         guard let text = text(value, limit: 40) else { return nil }
-        let full = ISO8601DateFormatter()
-        if let date = full.date(from: text) { return date }
-        full.formatOptions.insert(.withFractionalSeconds)
-        if let date = full.date(from: text) { return date }
-        let day = ISO8601DateFormatter()
-        day.formatOptions = [.withFullDate]
-        return day.date(from: String(text.prefix(10)))
+        // Several sources can be read at once.
+        return dateLock.withLock {
+            seconds.date(from: text) ?? fractions.date(from: text) ?? day.date(from: String(text.prefix(10)))
+        }
+    }
+
+    // Kept, because a source can hold thousands of dates and creating a formatter is slow.
+    private static let dateLock = NSLock()
+    nonisolated(unsafe) private static let seconds = formatter([.withInternetDateTime])
+    nonisolated(unsafe) private static let fractions = formatter([.withInternetDateTime, .withFractionalSeconds])
+    nonisolated(unsafe) private static let day = formatter([.withFullDate])
+
+    private static func formatter(_ options: ISO8601DateFormatter.Options) -> ISO8601DateFormatter {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = options
+        return formatter
     }
 }

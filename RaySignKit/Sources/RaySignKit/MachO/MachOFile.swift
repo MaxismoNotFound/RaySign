@@ -5,6 +5,7 @@ public enum MachOError: LocalizedError, Equatable {
     case malformed(String)
     case unsupported(String)
     case encrypted
+    case notALibrary
 
     public var errorDescription: String? {
         switch self {
@@ -12,6 +13,7 @@ public enum MachOError: LocalizedError, Equatable {
         case .malformed(let reason): "The app's binary is damaged: \(reason)."
         case .unsupported(let reason): "The app's binary isn't supported: \(reason)."
         case .encrypted: "This app is encrypted by the App Store. Encrypted apps can't be re-signed."
+        case .notALibrary: "The file isn't a dynamic library for iPhone (.dylib)."
         }
     }
 }
@@ -23,8 +25,17 @@ struct MachOSlice {
     let isEncrypted: Bool
     /// Location of the signature inside the slice.
     let signature: Range<Int>?
+    /// Location of the load commands inside the slice, and the unused space behind them.
+    let commands: Range<Int>
+    let freeSpace: Int
+    /// The libraries it loads when it starts.
+    let libraries: [String]
+    /// The folders that "@rpath" stands for.
+    let searchPaths: [String]
+    let isARM64: Bool
 
     var isExecutable: Bool { fileType == 2 }
+    var isLibrary: Bool { fileType == 6 }
 }
 
 /// A strict Mach-O reader. The signing core trusts load commands blindly, so every structure it
@@ -85,6 +96,77 @@ struct MachOFile {
         }
     }
 
+    /// Makes the binary load the library at `path` when it starts. The old signature becomes invalid.
+    /// `folder` is where it looks for "@rpath", in addition to the folders it has.
+    static func addLibrary(_ path: String, to url: URL, searching folder: String? = nil) throws {
+        try editCommands(of: url) { slice, commands in
+            commands.append(textCommand(0xC, path, fields: [2, 0, 0]))
+            if let folder, !slice.searchPaths.contains(folder) { commands.append(textCommand(searchPathCommand, folder)) }
+        }
+    }
+
+    /// Makes iOS treat the binary as built with at least this version of the SDK. The old signature becomes invalid.
+    static func raiseSDK(of url: URL, to version: UInt32) throws {
+        try editCommands(of: url) { _, commands in
+            commands = try commands.map { command in
+                // LC_BUILD_VERSION, LC_VERSION_MIN_IPHONEOS
+                guard let position = [0x32: 16, 0x25: 12][try ByteReader(command).uint32LE(0)],
+                      try ByteReader(command).uint32LE(position) < version << 16 else { return command }
+                var command = command
+                command.replaceSubrange(position..<(position + 4), with: littleEndian(version << 16))
+                return command
+            }
+        }
+    }
+
+    /// Makes the binary load `path` instead of every library that `isReplaced` picks. The old signature becomes invalid.
+    static func replaceLibraries(in url: URL, with path: String, where isReplaced: (String) -> Bool) throws {
+        try editCommands(of: url) { _, commands in
+            // In place, because the code refers to its libraries by their order.
+            commands = try commands.map { command in
+                let reader = ByteReader(command)
+                let type = try reader.uint32LE(0)
+                guard libraryCommands.contains(type), isReplaced(try reader.cString(reader.intLE(8), limit: command.count)) else { return command }
+                return textCommand(type, path, fields: [2, 0, 0])
+            }
+        }
+    }
+
+    /// LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB, LC_REEXPORT_DYLIB
+    private static let libraryCommands: Set<UInt32> = [0xC, 0x8000_0018, 0x8000_001F]
+
+    /// LC_RPATH
+    private static let searchPathCommand: UInt32 = 0x8000_001C
+
+    /// A command that ends in a text. `fields` lie between: for a library, its timestamp, current and compatible version.
+    private static func textCommand(_ type: UInt32, _ text: String, fields: [UInt32] = []) -> Data {
+        // Command, size and offset of the text come first. The whole must be a multiple of 8, with a zero at the end.
+        let start = 12 + fields.count * 4
+        let text = Data(text.utf8) + Data(count: 8 - (start + text.utf8.count) % 8)
+        return ([type, UInt32(start + text.count), UInt32(start)] + fields).reduce(Data()) { $0 + littleEndian($1) } + text
+    }
+
+    private static func littleEndian(_ value: UInt32) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
+
+    /// Changes the load commands of every architecture, using the unused space behind them.
+    private static func editCommands(of url: URL, _ change: (MachOSlice, inout [Data]) throws -> Void) throws {
+        var data = try Data(contentsOf: url)
+        for slice in try MachOFile(data).slices {
+            let reader = ByteReader(data)
+            var commands: [Data] = []
+            try forEachCommand(reader, offset: slice.offset, size: slice.size) { commands.append(try reader.bytes($1, $2)) }
+            try change(slice, &commands)
+            let edited = commands.reduce(Data(), +)
+            guard edited.count <= slice.commands.count + slice.freeSpace else { throw MachOError.unsupported("no room for another library") }
+            let start = slice.offset + slice.commands.lowerBound
+            let length = max(edited.count, slice.commands.count)
+            data.replaceSubrange(start..<(start + length), with: edited + Data(count: length - edited.count))
+            // The header counts the commands and their bytes.
+            data.replaceSubrange((slice.offset + 16)..<(slice.offset + 24), with: littleEndian(UInt32(commands.count)) + littleEndian(UInt32(edited.count)))
+        }
+        try data.write(to: url)
+    }
+
     /// Checks for App Store encryption using only the start of a file. Slices beyond the prefix are ignored.
     static func isEncrypted(prefix: Data) -> Bool {
         let reader = ByteReader(prefix)
@@ -135,8 +217,10 @@ struct MachOFile {
         var signature: Range<Int>?
         var linkEditEnd: Int?
         var firstSection = Int.max
+        var libraries: [String] = []
+        var searchPaths: [String] = []
 
-        let (_, commandsEnd) = try forEachCommand(reader, offset: offset, size: size) { command, position, length in
+        let (headerSize, commandsEnd) = try forEachCommand(reader, offset: offset, size: size) { command, position, length in
             switch command {
             case 0x19, 0x1: // LC_SEGMENT_64, LC_SEGMENT
                 let wide = command == 0x19
@@ -171,6 +255,10 @@ struct MachOFile {
             case 0x21, 0x2C: // LC_ENCRYPTION_INFO, LC_ENCRYPTION_INFO_64
                 guard length >= 20 else { throw MachOError.malformed("encryption info is truncated") }
                 encrypted = try encrypted || reader.uint32LE(position + 16) != 0
+            case _ where libraryCommands.contains(command):
+                libraries.append(try reader.cString(position + reader.intLE(position + 8), limit: position + length))
+            case searchPathCommand:
+                searchPaths.append(try reader.cString(position + reader.intLE(position + 8), limit: position + length))
             case 0x1D: // LC_CODE_SIGNATURE
                 guard length >= 16, signature == nil else { throw MachOError.malformed("invalid signature command") }
                 let start = try reader.intLE(position + 8)
@@ -201,7 +289,9 @@ struct MachOFile {
         return MachOSlice(
             offset: offset, size: size,
             fileType: try reader.uint32LE(offset + 12),
-            isEncrypted: encrypted, signature: signature
+            isEncrypted: encrypted, signature: signature,
+            commands: headerSize..<commandsEnd, freeSpace: firstSection == Int.max ? 0 : max(0, firstSection - commandsEnd),
+            libraries: libraries, searchPaths: searchPaths, isARM64: try reader.uint32LE(offset + 4) == 0x0100_000C
         )
     }
 }

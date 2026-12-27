@@ -29,6 +29,47 @@ final class ProvisioningTests: TemporaryFolderTestCase {
         }
     }
 
+    func testAppsGetAnIdentifierTheProfilePermits() throws {
+        XCTAssertEqual(try Fixture.profile("wildcard").permittedIdentifier(for: "com.example.app"), "com.example.app")
+        XCTAssertEqual(try Fixture.profile("explicit").permittedIdentifier(for: "com.example.app"), "app.raysign.sample")
+        let prefix = try Fixture.profile("prefix")
+        XCTAssertEqual(prefix.permittedIdentifier(for: "com.example.app"), "com.example.app")
+        // The whole identifier is kept, so two apps can't end up with the same one and replace each other.
+        let renamed = prefix.permittedIdentifier(for: "app.raysign.sample")
+        XCTAssertEqual(renamed, "com.example.app.raysign.sample")
+        XCTAssertTrue(prefix.covers(bundleIdentifier: renamed))
+    }
+
+    func testPPQProtectionFollowsTheProfile() throws {
+        var options = SigningOptions()
+        options.ppqSuffix = "a1b2c3"
+        func identifier(_ profile: String) throws -> String { options.identifier(for: "app.raysign.sample", profile: try Fixture.profile(profile)) }
+        XCTAssertEqual(try identifier("ppq"), "app.raysign.sample.a1b2c3")
+        XCTAssertEqual(try identifier("wildcard"), "app.raysign.sample", "Without the check there is nothing to protect")
+        XCTAssertEqual(try identifier("ppq-paid"), "app.raysign.sample", "Paid certificates ignore the setting")
+        XCTAssertEqual(options.identifier(for: "com.example.app", profile: try Fixture.profile("ppq-paid-explicit")), "com.example.app")
+        XCTAssertEqual(options.identifier(for: "com.example.app", profile: try Fixture.profile("ppq-explicit")), "app.raysign.sample", "The only other one")
+        options.ppqSuffix = nil
+        XCTAssertEqual(options.identifier(for: "com.example.app", profile: try Fixture.profile("ppq-explicit")), "com.example.app")
+        options.ppqSuffix = "a1b2c3"
+        options.bundleIdentifier = "com.example.mine"
+        XCTAssertEqual(try identifier("ppq"), "com.example.mine")
+
+        options.bundleIdentifier = nil
+        func codes(_ profile: String) throws -> Set<CompatibilityIssue.Code> {
+            Set(CompatibilityChecker.check(
+                app: try IPAInspector.inspect(Fixture.url("sample.ipa")), certificate: try Fixture.identity().summary,
+                profile: try Fixture.profile(profile), options: options
+            ).map(\.code))
+        }
+        XCTAssertTrue(try codes("ppq").contains(.identifierChanged))
+        XCTAssertFalse(try codes("ppq").contains(.ppqUnprotected))
+        XCTAssertTrue(try codes("ppq-explicit").contains(.ppqUnprotected))
+        for paid in ["ppq-paid", "ppq-paid-explicit"] {
+            XCTAssertTrue(try codes(paid).isDisjoint(with: [.identifierChanged, .ppqUnprotected]), paid)
+        }
+    }
+
     func testTamperedAndForeignFilesAreRejected() throws {
         var tampered = try Fixture.data("explicit.mobileprovision")
         let range = try XCTUnwrap(tampered.range(of: Data("app.raysign.sample".utf8)))
@@ -127,11 +168,25 @@ final class ProvisioningTests: TemporaryFolderTestCase {
         XCTAssertEqual(try errors(profile: "foreign"), [.certificateNotInProfile, .teamMismatch])
         XCTAssertEqual(try errors(profile: "expired-profile"), [.profileExpired])
         XCTAssertEqual(try errors(profile: "tvos"), [.profilePlatform])
-        XCTAssertEqual(try errors(profile: "explicit"), [.nestedNotCovered])
+        XCTAssertEqual(try errors(profile: "explicit"), [], "The extension shares the app's profile")
         XCTAssertEqual(try errors(profile: "explicit", others: ["extension"]), [])
         XCTAssertEqual(try errors(profile: "explicit") { $0.removesExtensions = true }, [])
-        XCTAssertEqual(try errors(profile: "explicit") { $0.bundleIdentifier = "com.example.app"; $0.removesExtensions = true }, [.identifierNotCovered])
+        XCTAssertEqual(try errors(profile: "explicit") { $0.bundleIdentifier = "com.example.app"; $0.removesExtensions = true }, [], "The user may keep any identifier")
+        XCTAssertEqual(try errors(profile: "prefix"), [], "The app and its extension both get an identifier that fits")
+        XCTAssertEqual(try errors(profile: "extension") { $0.removesExtensions = true }, [])
         XCTAssertEqual(try errors { $0.bundleIdentifier = "bad identifier"; $0.version = "one" }, [.invalidOption])
+    }
+
+    func testTheIdentifierIsAnnouncedUnlessItFits() throws {
+        func codes(_ profile: String) throws -> Set<CompatibilityIssue.Code> {
+            Set(CompatibilityChecker.check(
+                app: try IPAInspector.inspect(Fixture.url("sample.ipa")), certificate: try Fixture.identity().summary,
+                profile: try Fixture.profile(profile), options: SigningOptions()
+            ).map(\.code)).intersection([.identifierChanged, .identifierNotCovered])
+        }
+        XCTAssertEqual(try codes("wildcard"), [])
+        XCTAssertEqual(try codes("prefix"), [.identifierChanged])
+        XCTAssertEqual(try codes("extension"), [.identifierNotCovered])
     }
 
     func testOnlyAppleCertificatesAreAcceptedByDefault() throws {

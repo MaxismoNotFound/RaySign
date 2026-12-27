@@ -76,6 +76,8 @@ final class SourceTests: TemporaryFolderTestCase {
     func testDisguisedTextIsCleaned() throws {
         let catalog = try SourceParser.parse(Data("{\"name\": \" Safe\u{202E}\\u0007 name \", \"apps\": []}".utf8))
         XCTAssertEqual(catalog.name, "Safe name")
+        let foreign = try SourceParser.parse(Data("{\"name\": \"Café — 日本\u{2066}\u{7F}\", \"apps\": []}".utf8))
+        XCTAssertEqual(foreign.name, "Café — 日本")
     }
 
     // MARK: Addresses
@@ -108,7 +110,9 @@ final class SourceTests: TemporaryFolderTestCase {
 
         // A restart shows the cached catalog and asks only whether it changed.
         let restarted = SourceManager(layout: layout, loader: server)
+        await restarted.restored()
         XCTAssertEqual(restarted.catalogs[record.url]?.apps.count, 1)
+        XCTAssertFalse(restarted.isRefreshing)
         server.set("https://a.com/s.json", .notModified)
         await restarted.refreshAll()
         XCTAssertEqual(server.lastETag, "v1")
@@ -130,8 +134,38 @@ final class SourceTests: TemporaryFolderTestCase {
         XCTAssertNil(restarted.sources[0].problem)
         XCTAssertFalse(restarted.isRefreshing)
 
+        // Without a usable saved catalog, "not modified" would leave the source empty.
+        for file in try FileManager.default.contentsOfDirectory(at: layout.catalogFolder, includingPropertiesForKeys: nil) { try Data("broken".utf8).write(to: file) }
+        await SourceManager(layout: layout, loader: server).refreshAll()
+        XCTAssertNil(server.lastETag)
+
         try restarted.remove(record.url)
         XCTAssertTrue(SourceManager(layout: layout, loader: server).sources.isEmpty)
+    }
+
+    @MainActor
+    func testDiscoverPicksDownloadableAppsOnce() async throws {
+        func source(_ apps: [(id: String, version: String)]) -> SourceResponse {
+            let apps = apps.map { #"{"name": "\#($0.id)", "bundleIdentifier": "\#($0.id)", "versions": [\#($0.version)]}"# }
+            return .content(Data(#"{"name": "S", "apps": [\#(apps.joined(separator: ","))]}"#.utf8), etag: nil)
+        }
+        let good = #"{"version": "1", "downloadURL": "https://a.com/a.ipa"}"#
+        let server = FakeServer()
+        server.set("https://a.com", source((0..<20).map { ("app\($0)", good) }))
+        server.set("https://b.com", source([
+            ("app0", good), ("paid", #"{"version": "1"}"#), ("future", #"{"version": "1", "downloadURL": "https://a.com/a.ipa", "minOSVersion": "99"}"#)
+        ]))
+        let manager = SourceManager(layout: try StorageLayout(root: folder), loader: server)
+        try await manager.add("a.com")
+        try await manager.add("b.com")
+        XCTAssertEqual(manager.listedApps.count, 23)
+
+        let system = try XCTUnwrap(AppVersion("18.0"))
+        func pick(_ count: Int, seed: Int) -> [String] { manager.discover(count, seed: seed, osVersion: system).map(\.app.id) }
+        XCTAssertEqual(pick(100, seed: 1).sorted(), (0..<20).map { "app\($0)" }.sorted())
+        XCTAssertEqual(pick(5, seed: 1), pick(5, seed: 1))
+        XCTAssertEqual(pick(5, seed: 1).count, 5)
+        XCTAssertNotEqual(pick(20, seed: 1), pick(20, seed: 2))
     }
 
     @MainActor
@@ -159,7 +193,8 @@ final class SourceTests: TemporaryFolderTestCase {
         await assertThrows(SourceError.badStatus(404)) { try await load("404") }
         await assertThrows(SourceError.badStatus(503)) { try await load("503") }
         await assertThrows(SourceError.offline) { try await load("offline") }
-        await assertThrows(SourceError.tooLarge) { try await load("huge") }
+        let large = try await load("large")
+        XCTAssertEqual(large, .content(Data(count: 21 << 20), etag: nil))
         do { _ = try await load("timeout"); XCTFail("Must time out") } catch SourceError.unreachable {}
     }
 }
@@ -196,7 +231,7 @@ final class StubProtocol: URLProtocol {
         }
         switch url.lastPathComponent {
         case "ok": respond(200, ["ETag": "tag"], "body")
-        case "huge": respond(200, ["Content-Length": "999999999"])
+        case "large": respond(200, [:], String(repeating: "\0", count: 21 << 20))
         case "offline": client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
         case "timeout": client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
         default: respond(Int(url.lastPathComponent) ?? 500)

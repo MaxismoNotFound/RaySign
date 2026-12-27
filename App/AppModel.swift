@@ -1,18 +1,43 @@
 import RaySignKit
 import SwiftUI
 
-enum AppTab: Hashable { case home, sign, sources, updates, settings }
+enum AppTab: String, CaseIterable, Identifiable {
+    case home, library, updates, search, settings
+
+    var id: Self { self }
+    var title: String { rawValue.capitalized }
+    var symbol: String {
+        switch self {
+        case .home: "house"
+        case .library: "books.vertical"
+        case .updates: "arrow.triangle.2.circlepath"
+        case .search: "magnifyingglass"
+        case .settings: "gearshape"
+        }
+    }
+
+    /// The order saved under `Preference.tabOrder`. Tabs it doesn't mention come last, so none can get lost.
+    static func ordered(by saved: String) -> [AppTab] {
+        let tabs = saved.split(separator: ",").compactMap { AppTab(rawValue: String($0)) }
+        return tabs + allCases.filter { !tabs.contains($0) }
+    }
+}
 
 enum SourceRoute: Hashable {
+    case list
     case source(URL)
     case app(source: URL, id: String)
 }
 
-/// A file the user picked or opened that needs one more step.
-struct PendingCertificate: Identifiable {
-    let id = UUID()
+struct PickedFile {
     let fileName: String
     let data: Data
+}
+
+/// A certificate the user is importing. It has no file yet when they start from the Certificates page.
+struct PendingCertificate: Identifiable {
+    let id = UUID()
+    var file: PickedFile?
 }
 
 struct PendingSource: Identifiable {
@@ -32,14 +57,17 @@ final class AppModel {
     let certificates: CertificateManager
     let profiles: ProfileManager
     let library: LibraryManager
+    let dylibs: DylibManager
     let sources: SourceManager
     let downloads: DownloadCenter
     let signing: SigningSession
+    let installing: InstallSession
+    let appStore = AppStoreListings()
 
     var tab = AppTab.home
-    var sourcesPath: [SourceRoute] = []
+    var searchPath: [SourceRoute] = []
     var updatesPath: [String] = []
-    var showsLibrary = false
+    var showsSigning = false
     var pendingCertificate: PendingCertificate?
     var pendingSource: PendingSource?
     var notice: Notice?
@@ -55,15 +83,25 @@ final class AppModel {
         certificates = CertificateManager(layout: layout, secrets: secrets)
         profiles = ProfileManager(layout: layout)
         library = LibraryManager(layout: layout)
+        dylibs = DylibManager(layout: layout)
         sources = SourceManager(layout: layout, loader: loader)
         downloads = DownloadCenter(library: library)
-        signing = SigningSession(certificates: certificates, profiles: profiles, library: library)
-        let problems = [certificates.loadProblem, profiles.loadProblem, library.loadProblem, sources.loadProblem].compactMap { $0 }
+        signing = SigningSession(certificates: certificates, profiles: profiles, library: library, dylibs: dylibs)
+        installing = InstallSession(library: library)
+        let problems = [certificates.loadProblem, profiles.loadProblem, library.loadProblem, dylibs.loadProblem, sources.loadProblem].compactMap { $0 }
         if !problems.isEmpty { notice = Notice(title: "Some saved data couldn't be read", message: problems.joined(separator: "\n\n")) }
     }
 
     var updates: UpdateReport {
         UpdateFinder.find(library: library.apps, sources: sources.sources, catalogs: sources.catalogs, osVersion: Self.osVersion)
+    }
+
+    /// The newest signed copy that iOS would still accept, so the app doesn't have to be signed again.
+    func installable(_ app: LibraryApp) -> SigningRecord? {
+        app.history.first { record in
+            record.isSigned && library.signedIPA(for: record) != nil
+                && profiles.profiles.first { $0.id == record.configuration.profileID }?.isExpired() != true
+        }
     }
 
     /// The certificate that stays valid longest.
@@ -84,7 +122,6 @@ final class AppModel {
     // MARK: Opening files and links
 
     func open(_ url: URL) {
-        showsLibrary = false
         guard url.isFileURL else {
             // A link may only suggest a source; the user decides whether to add it.
             pendingSource = PendingSource(text: url.absoluteString)
@@ -98,39 +135,84 @@ final class AppModel {
         }
     }
 
-    @discardableResult
-    func importIPA(_ url: URL) async -> LibraryApp? {
+    func importIPA(_ url: URL) async {
         isImporting = true
         defer { isImporting = false }
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         do {
-            let app = try await library.add(url)
-            signing.select(app)
-            tab = .sign
-            return app
+            try await library.add(url)
+            tab = .library
         } catch {
             report("The app couldn't be imported", error)
-            return nil
         }
     }
 
     func openCertificate(_ url: URL) {
         do {
-            pendingCertificate = PendingCertificate(fileName: url.lastPathComponent, data: try Self.read(url, limit: 5 << 20))
+            pendingCertificate = PendingCertificate(file: try pickedFile(url))
         } catch {
             report("The certificate couldn't be opened", error)
         }
     }
 
-    func importProfiles(_ urls: [URL]) {
+    func pickedFile(_ url: URL) throws -> PickedFile {
+        PickedFile(fileName: url.lastPathComponent, data: try Self.read(url, limit: 5 << 20))
+    }
+
+    /// Stores nothing unless both files are readable and belong together.
+    func addCertificate(p12: Data, password: String, nickname: String, profile: Data?) throws {
+        try certificates.add(p12: p12, password: password, nickname: nickname, profile: profile.map(ProvisioningProfile.init))
+        if let profile { try profiles.add(profile) }
+    }
+
+    /// Also removes its profiles, except those that another imported certificate uses.
+    func removeCertificate(_ record: CertificateRecord) throws {
+        try certificates.remove(record.id)
+        for profile in profiles.profiles(containing: record.summary.fingerprint) where !hasCertificate(profile) {
+            try profiles.remove(profile.id)
+        }
+    }
+
+    func hasCertificate(_ profile: ProvisioningProfile) -> Bool {
+        certificates.records.contains { profile.contains(certificateFingerprint: $0.summary.fingerprint) }
+    }
+
+    /// With a `certificate`, accepts only profiles that include it.
+    func importProfiles(_ urls: [URL], for certificate: CertificateRecord? = nil) {
         var failures: [String] = []
         for url in urls {
-            do { try profiles.add(Self.read(url, limit: 5 << 20)) } catch {
+            do {
+                let data = try pickedFile(url).data
+                if let certificate, try !ProvisioningProfile(data: data).contains(certificateFingerprint: certificate.summary.fingerprint) {
+                    throw CertificateError.notInProfile
+                }
+                try profiles.add(data)
+            } catch {
                 failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
             }
         }
         if !failures.isEmpty { notice = Notice(title: "Some profiles weren't imported", message: failures.joined(separator: "\n")) }
+    }
+
+    /// The app that is being signed gets the new libraries at once.
+    func importDylibs(_ urls: [URL]) {
+        var failures: [String] = []
+        for url in urls {
+            do { signing.setDylib(try dylibs.add(url), isUsed: true) } catch {
+                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+        if !failures.isEmpty { notice = Notice(title: "Some dylibs weren't imported", message: failures.joined(separator: "\n")) }
+    }
+
+    func removeDylib(_ name: String) {
+        do {
+            try dylibs.remove(name)
+            signing.setDylib(name, isUsed: false)
+        } catch {
+            report("The dylib couldn't be removed", error)
+        }
     }
 
     private static func read(_ url: URL, limit: Int) throws -> Data {
@@ -142,14 +224,27 @@ final class AppModel {
 
     // MARK: Navigation
 
-    func startSigning(_ app: LibraryApp) {
-        signing.select(app)
-        showsLibrary = false
-        tab = .sign
+    /// Opens the signing screen with the choices in `configuration`, or those used for this app last time.
+    func startSigning(_ app: LibraryApp, configuration: SigningConfiguration? = nil) {
+        signing.select(app, configuration: configuration ?? app.lastConfiguration)
+        showsSigning = true
     }
 
-    func showInSources(source: URL, app: String) {
-        sourcesPath = [.source(source), .app(source: source, id: app)]
-        tab = .sources
+    /// Downloads the app and signs it with the choices of the last time. The signing screen waits for the user
+    /// when one of them is gone, such as the certificate, or doesn't work any more.
+    func resign(_ app: LibraryApp, from redownload: Redownload) {
+        downloads.start(redownload.url, app: redownload.app, source: redownload.source, restoring: app.id) { [self] restored in
+            // Its page now has the button to sign it, so nothing the user is doing has to be interrupted.
+            guard !showsSigning, !signing.isRunning else { return }
+            startSigning(restored, configuration: app.lastConfiguration)
+            if let last = app.lastConfiguration, signing.matches(last) {
+                signing.start(requiresAuthentication: UserDefaults.standard.bool(forKey: Preference.requiresAuthentication))
+            }
+        }
+    }
+
+    func showInSearch(source: URL, app: String) {
+        searchPath = [.app(source: source, id: app)]
+        tab = .search
     }
 }

@@ -96,12 +96,62 @@ enum AppBundleEditor {
                 info["UIFileSharingEnabled"] = true
                 info["LSSupportsOpeningDocumentsInPlace"] = true
             }
+            if options.enablesITunesSharing { info["UIFileSharingEnabled"] = true }
+            if options.enablesProMotion { info["CADisableMinimumFrameDurationOnPhone"] = true }
+            // The second one is for iOS versions before 18.6.
+            if options.enablesGameMode { for key in ["LSSupportsGameMode", "GCSupportsGameMode"] { info[key] = true } }
+            if options.requiresFullScreen { info["UIRequiresFullScreen"] = true }
+            if options.removesURLSchemes { info["CFBundleURLTypes"] = nil }
+            if options.enablesLiquidGlass { info["UIDesignRequiresCompatibility"] = nil }
             return true
         }
-        if let name = options.displayName { try renameLocalizations(in: app, to: name) }
+        if let name = options.displayName, options.renamesLocalizations { try renameLocalizations(in: app, to: name) }
         if let identifier = options.bundleIdentifier, !oldIdentifier.isEmpty, identifier != oldIdentifier {
             try renameNestedBundles(in: app, from: oldIdentifier, to: identifier)
         }
+    }
+
+    /// Applies the options that change code. Puts the libraries into the app, and makes it load them when it starts.
+    /// Those that need Substrate or one of its successors get `substrate`, a framework that stands in for all of them.
+    static func editCode(_ options: SigningOptions, adding dylibs: [URL], substrate: URL?, in app: URL) throws {
+        guard options.enablesLiquidGlass || !dylibs.isEmpty else { return }
+        let bundles = try AppBundleContents(app: app).bundles
+        guard let main = bundles.last else { throw SigningError.noApplication }
+        if options.enablesLiquidGlass { try MachOFile.raiseSDK(of: main.executable, to: 26) }
+        guard !dylibs.isEmpty else { return }
+        // Each binary that loads the libraries, and the way from its folder to the app's.
+        var loaders = [(binary: main.executable, app: "@executable_path")]
+        if options.injectsIntoExtensions {
+            loaders += bundles.filter { bundle in extensionFolders.contains { bundle.path == "\($0)/\(bundle.url.lastPathComponent)" } && bundle.kind == "appex" }
+                .map { ($0.executable, "@executable_path/../..") }
+        }
+        let folder = options.injectionFolder == .root ? app : app.appendingPathComponent("Frameworks", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for dylib in dylibs {
+            let target = folder.appendingPathComponent(dylib.lastPathComponent)
+            try removeIfPresent(target)
+            try FileManager.default.copyItem(at: dylib, to: target)
+            for loader in loaders {
+                let place = loader.app + options.injectionFolder.rawValue
+                switch options.injectionPath {
+                case .executable: try MachOFile.addLibrary(place + dylib.lastPathComponent, to: loader.binary)
+                case .rpath: try MachOFile.addLibrary("@rpath/\(dylib.lastPathComponent)", to: loader.binary, searching: String(place.dropLast()))
+                }
+            }
+            guard options.replacesSubstrate, let substrate, try MachOFile(Data(contentsOf: target)).slices.contains(where: { $0.libraries.contains(where: isSubstrate) }) else { continue }
+            let name = substrate.deletingPathExtension().lastPathComponent
+            try MachOFile.replaceLibraries(in: target, with: "@loader_path/\(name).framework/\(name)", where: isSubstrate)
+            // Replaces the one an app may bring, because the original Substrate doesn't run on current iOS versions.
+            let framework = folder.appendingPathComponent(substrate.lastPathComponent)
+            try removeIfPresent(framework)
+            try FileManager.default.copyItem(at: substrate, to: framework)
+        }
+    }
+
+    /// The names under which ElleKit installs itself on jailbroken devices, wherever a tweak expects them.
+    private static func isSubstrate(_ library: String) -> Bool {
+        ["CydiaSubstrate", "libsubstrate.dylib", "libellekit.dylib", "libhooker.dylib", "libblackjack.dylib"]
+            .contains((library as NSString).lastPathComponent)
     }
 
     private static func removeIfPresent(_ url: URL) throws {

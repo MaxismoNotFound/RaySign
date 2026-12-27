@@ -59,10 +59,11 @@ public final class LibraryManager {
 
     /// Copies an IPA into the library. The same file imported twice gives the existing entry.
     /// `expectedIdentifier` guards downloads against a source that serves a different app than it lists.
+    /// `restoring` is an entry without its IPA: another file of the same version takes its place and keeps its history.
     @discardableResult
-    public func add(_ url: URL, origin: AppOrigin? = nil, expectedIdentifier: String? = nil) async throws -> LibraryApp {
-        let id = UUID()
-        let target = importedURL(id)
+    public func add(_ url: URL, origin: AppOrigin? = nil, expectedIdentifier: String? = nil, restoring recordID: UUID? = nil) async throws -> LibraryApp {
+        let newID = UUID()
+        let target = importedURL(newID)
         let (inspection, digest) = try await Self.copyAndInspect(url, to: target)
         do {
             let metadata = inspection.metadata
@@ -77,18 +78,25 @@ public final class LibraryManager {
                 }
                 return apps[index]
             }
+            let old = recordID.flatMap(app).flatMap { old in
+                ipa(for: old) == nil && old.metadata.bundleIdentifier == metadata.bundleIdentifier && old.metadata.version == metadata.version ? old : nil
+            }
+            let id = old?.id ?? newID
             if let icon = inspection.icon {
                 try FileManager.default.createDirectory(at: layout.iconFolder, withIntermediateDirectories: true)
                 try icon.write(to: iconURL(id), options: .atomic)
             }
-            let app = LibraryApp(
+            var app = LibraryApp(
                 id: id, metadata: metadata, nested: inspection.nested, isEncrypted: inspection.isEncrypted,
                 archiveSize: inspection.archiveSize, digest: digest, importedAt: Date(), origin: origin
             )
-            try update([app] + apps)
+            app.history = old?.history ?? []
+            app.installation = old?.installation
+            try update([app] + apps.filter { $0.id != id })
+            if old != nil { try FileManager.default.moveItem(at: target, to: importedURL(id)) }
             return app
         } catch {
-            for url in [target, iconURL(id)] { try? FileManager.default.removeItem(at: url) }
+            for url in [target, iconURL(newID)] { try? FileManager.default.removeItem(at: url) }
             throw error
         }
     }
@@ -113,6 +121,34 @@ public final class LibraryManager {
         }
         try removeFile(iconURL(id))
         try update(apps.filter { $0.id != id })
+    }
+
+    /// `identifier` is the one the installed app has, or nil when the app was deleted from the device.
+    public func setInstalled(_ id: UUID, as identifier: String?) throws {
+        try update(apps.map { app in
+            var app = app
+            if app.id == id {
+                app.installation = identifier.map { Installation(date: Date(), bundleIdentifier: $0) }
+            } else if let identifier, app.installation?.bundleIdentifier == identifier {
+                // iOS replaced it, for example with a newer version.
+                app.installation = nil
+            }
+            return app
+        })
+    }
+
+    public func cleanUpAfterSigning(_ id: UUID, _ cleanup: Cleanup) throws {
+        guard cleanup != .nothing else { return }
+        try removeFile(importedURL(id))
+        try change(id) { _ in }
+    }
+
+    public func cleanUpAfterInstalling(_ id: UUID, _ cleanup: Cleanup) throws {
+        switch cleanup {
+        case .nothing, .original: break
+        case .files: try remove(id, keepingRecord: true)
+        case .everything: try remove(id, keepingRecord: false)
+        }
     }
 
     private func change(_ id: UUID, _ edit: (inout LibraryApp) -> Void) throws {

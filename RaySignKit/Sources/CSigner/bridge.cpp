@@ -16,7 +16,6 @@
 
 #include <OpenSSL/bn.h>
 #include <OpenSSL/cms.h>
-#include <OpenSSL/ec.h>
 #include <OpenSSL/err.h>
 #include <OpenSSL/pem.h>
 #include <OpenSSL/pkcs12.h>
@@ -35,7 +34,6 @@ void FreeCertStack(STACK_OF(X509) *stack) { sk_X509_pop_free(stack, X509_free); 
 using BioPtr = std::unique_ptr<BIO, Deleter<BIO, FreeBio>>;
 using X509Ptr = std::unique_ptr<X509, Deleter<X509, X509_free>>;
 using CmsPtr = std::unique_ptr<CMS_ContentInfo, Deleter<CMS_ContentInfo, CMS_ContentInfo_free>>;
-using KeyPtr = std::unique_ptr<EVP_PKEY, Deleter<EVP_PKEY, EVP_PKEY_free>>;
 using P12Ptr = std::unique_ptr<PKCS12, Deleter<PKCS12, PKCS12_free>>;
 using CertStackPtr = std::unique_ptr<STACK_OF(X509), Deleter<STACK_OF(X509), FreeCertStack>>;
 
@@ -160,37 +158,6 @@ bool ChainsToApple(X509 *leaf, const STACK_OF(X509) *extra)
     return trusted;
 }
 
-struct Extension { int nid; std::string value; };
-
-// Signs `subject` with `issuerKey`. Without an issuer the certificate signs itself.
-X509Ptr Issue(const char *name, EVP_PKEY *subject, X509 *issuer, EVP_PKEY *issuerKey, int days,
-              const std::vector<Extension> &extensions)
-{
-    X509Ptr certificate(X509_new());
-    std::unique_ptr<BIGNUM, Deleter<BIGNUM, BN_free>> serial(BN_new());
-    X509 *raw = certificate.get();
-    if (!raw || !serial || X509_set_version(raw, 2) != 1 ||
-        BN_rand(serial.get(), 127, BN_RAND_TOP_ONE, BN_RAND_BOTTOM_ANY) != 1 ||
-        !BN_to_ASN1_INTEGER(serial.get(), X509_get_serialNumber(raw)) ||
-        // A day of slack, in case the clock is corrected backwards.
-        !X509_gmtime_adj(X509_getm_notBefore(raw), -86400L) ||
-        !X509_gmtime_adj(X509_getm_notAfter(raw), 86400L * days) ||
-        X509_set_pubkey(raw, subject) != 1 ||
-        X509_NAME_add_entry_by_txt(X509_get_subject_name(raw), "CN", MBSTRING_UTF8,
-                                   reinterpret_cast<const unsigned char *>(name), -1, -1, 0) != 1 ||
-        X509_set_issuer_name(raw, X509_get_subject_name(issuer ? issuer : raw)) != 1) return nullptr;
-
-    X509V3_CTX context;
-    X509V3_set_ctx(&context, issuer ? issuer : raw, raw, nullptr, nullptr, 0);
-    for (const Extension &item : extensions) {
-        X509_EXTENSION *extension = X509V3_EXT_conf_nid(nullptr, &context, item.nid, item.value.c_str());
-        bool added = extension && X509_add_ext(raw, extension, -1) == 1;
-        X509_EXTENSION_free(extension);
-        if (!added) return nullptr;
-    }
-    return X509_sign(raw, issuerKey, EVP_sha256()) > 0 ? std::move(certificate) : nullptr;
-}
-
 } // namespace
 
 struct rs_identity {
@@ -301,49 +268,6 @@ void rs_certificate_info_free(rs_certificate_info *info)
     free(info->issuer_common_name);
     free(info->serial_number);
     *info = {};
-}
-
-rs_status rs_local_identity_create(const char *host, int days, const char *password, rs_buffer *p12Out, rs_buffer *authorityDer)
-{
-    Prepare();
-    const std::string dns = std::string("DNS:") + host;
-    KeyPtr authorityKey(EVP_EC_gen("P-256")), serverKey(EVP_EC_gen("P-256"));
-    if (!authorityKey || !serverKey) return Fail(RS_FAILED, "The keys could not be created");
-
-    X509Ptr authority = Issue("RaySign Local Install", authorityKey.get(), nullptr, authorityKey.get(), days, {
-        { NID_basic_constraints, "critical,CA:TRUE,pathlen:0" },
-        { NID_key_usage, "critical,keyCertSign" },
-        { NID_name_constraints, "critical,permitted;" + dns },
-        { NID_subject_key_identifier, "hash" }
-    });
-    X509Ptr server = authority ? Issue(host, serverKey.get(), authority.get(), authorityKey.get(), days, {
-        { NID_basic_constraints, "critical,CA:FALSE" },
-        { NID_key_usage, "critical,digitalSignature" },
-        { NID_ext_key_usage, "serverAuth" },
-        { NID_subject_alt_name, dns },
-        { NID_subject_key_identifier, "hash" },
-        { NID_authority_key_identifier, "keyid:always" }
-    }) : nullptr;
-    authorityKey.reset();
-    if (!server) return Fail(RS_FAILED, "The certificate could not be created");
-
-    // SecPKCS12Import doesn't read OpenSSL's newer defaults on every iOS version. The container never
-    // leaves the Keychain, so its own encryption doesn't have to protect anything.
-    const int cipher = NID_pbe_WithSHA1And3_Key_TripleDES_CBC;
-    P12Ptr p12(PKCS12_create(password, "RaySign", serverKey.get(), server.get(), nullptr, cipher, cipher, 2048, -1, 0));
-    if (!p12 || PKCS12_set_mac(p12.get(), password, -1, nullptr, 0, 2048, EVP_sha1()) != 1) {
-        return Fail(RS_FAILED, "The certificate could not be stored");
-    }
-    unsigned char *bytes = nullptr;
-    int length = i2d_PKCS12(p12.get(), &bytes);
-    bool copied = length > 0 && Copy(bytes, static_cast<size_t>(length), p12Out);
-    OPENSSL_free(bytes);
-    if (!copied) return Fail(RS_FAILED, "The certificate could not be encoded");
-    if (!CopyCertificate(authority.get(), authorityDer)) {
-        rs_buffer_free(p12Out);
-        return Fail(RS_FAILED, "The certificate could not be encoded");
-    }
-    return RS_OK;
 }
 
 rs_status rs_cms_verify(const uint8_t *bytes, size_t length,

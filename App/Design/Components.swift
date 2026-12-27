@@ -8,10 +8,8 @@ struct AppIcon: View {
 
     var body: some View {
         Group {
-            if let url, url.isFileURL, let image = UIImage(contentsOfFile: url.path) {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else if let url, !url.isFileURL {
-                AsyncImage(url: url) { $0.resizable().scaledToFill() } placeholder: { placeholder }
+            if let url {
+                RemoteImage(url: url, box: CGSize(width: size, height: size), shines: true) { placeholder }
             } else {
                 placeholder
             }
@@ -31,6 +29,55 @@ struct AppIcon: View {
     }
 }
 
+/// A picture from the internet or a file that fades in once it is loaded.
+struct RemoteImage<Placeholder: View>: View {
+    @Environment(\.displayScale) private var scale
+    let url: URL
+    /// The space it has to fill, which decides how large it is decoded. A width of 0 follows from the height.
+    let box: CGSize
+    var mode = ContentMode.fill
+    /// Whether it also shines through behind the screen.
+    var shines = false
+    @ViewBuilder let placeholder: Placeholder
+    @State private var loaded: (url: URL, picture: Picture)?
+
+    var body: some View {
+        let picture = loaded?.url == url ? loaded?.picture : Pictures.ready(url, box: box, scale: scale)
+        ZStack {
+            if let picture = picture ?? Pictures.icon(url) {
+                let image = picture.image.resizable().aspectRatio(contentMode: mode)
+                if shines { image.shines(picture.glow) } else { image }
+            } else {
+                placeholder
+            }
+        }
+        .task(id: url) {
+            if let picture {
+                loaded = (url, picture)
+            } else if let picture = await Pictures.load(url, box: box, scale: scale), !Task.isCancelled {
+                withAnimation(.smooth) { loaded = (url, picture) }
+            }
+        }
+    }
+}
+
+/// The first three screenshots of an app, side by side.
+struct ScreenshotStrip: View {
+    let urls: [URL]
+
+    var body: some View {
+        HStack(spacing: Space.small) {
+            ForEach(urls.prefix(3), id: \.self) { url in
+                Rectangle().fill(.quaternary)
+                    .overlay { RemoteImage(url: url, box: CGSize(width: 130, height: 280)) { Color.clear } }
+                    .aspectRatio(9 / 19.5, contentMode: .fit)
+                    .clipShape(.rect(cornerRadius: 12))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 struct AppRow<Detail: View>: View {
     let icon: URL?
     let title: String
@@ -45,6 +92,29 @@ struct AppRow<Detail: View>: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The top of an app's page: a large icon, with the name and the main action beside it.
+struct AppHeader<Action: View>: View {
+    let icon: URL?
+    let title: String
+    let subtitle: String
+    @ViewBuilder let action: Action
+
+    var body: some View {
+        HStack(spacing: Space.large) {
+            AppIcon(url: icon, size: 118)
+            VStack(alignment: .leading, spacing: Space.medium) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.title2.weight(.bold)).lineLimit(3)
+                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                }
+                .accessibilityElement(children: .combine)
+                action.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).font(.subheadline.weight(.bold))
+            }
+            Spacer(minLength: 0)
+        }
     }
 }
 

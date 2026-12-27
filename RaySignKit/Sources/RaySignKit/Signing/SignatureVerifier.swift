@@ -5,6 +5,8 @@ import Foundation
 struct SignatureVerifier {
     let certificate: Data
     let teamIdentifier: String
+    /// Whether apps and extensions must contain their profile, or must not.
+    var expectsProfiles = true
 
     func verify(app: URL, profiles: [ProvisioningProfile], progress: (Double, String) throws -> Void = { _, _ in }) throws -> VerificationReport {
         let contents = try AppBundleContents(app: app)
@@ -33,13 +35,27 @@ struct SignatureVerifier {
     }
 
     private func verifyProfile(of bundle: CodeBundle, entitlements: PropertyList, profiles: [ProvisioningProfile]) throws {
-        let data = try Data(contentsOf: bundle.url.appendingPathComponent("embedded.mobileprovision"))
+        let file = bundle.url.appendingPathComponent("embedded.mobileprovision")
+        guard expectsProfiles else {
+            guard !FileManager.default.fileExists(atPath: file.path) else { throw fail(bundle.url, "it still contains a profile.") }
+            // Nothing in the app tells which profile it was, so one that fits has to be among them.
+            guard profiles.contains(where: { (try? check(bundle, entitlements, against: $0)) != nil }) else {
+                throw fail(bundle.url, "no profile fits its signature.")
+            }
+            return
+        }
+        let data = try Data(contentsOf: file)
         guard let profile = profiles.first(where: { $0.data == data }) else { throw fail(bundle.url, "the embedded profile is wrong.") }
+        try check(bundle, entitlements, against: profile)
+    }
+
+    private func check(_ bundle: CodeBundle, _ entitlements: PropertyList, against profile: ProvisioningProfile) throws {
         guard profile.contains(certificateFingerprint: certificate.sha256Hex) else {
             throw fail(bundle.url, "the profile doesn't include the signing certificate.")
         }
-        guard profile.covers(bundleIdentifier: bundle.identifier),
-              entitlements["application-identifier"] as? String == "\(profile.applicationIdentifierPrefix).\(bundle.identifier)"
+        // The bundle's own identifier may differ from the one that the profile permits, but the signature has to claim that one.
+        guard entitlements["application-identifier"] as? String
+                == "\(profile.applicationIdentifierPrefix).\(profile.permittedIdentifier(for: bundle.identifier))"
         else { throw fail(bundle.url, "the application identifier doesn't match the profile.") }
         guard EntitlementsResolver.isAllowed(entitlements, by: profile) else {
             throw fail(bundle.url, "it claims entitlements the profile doesn't grant.")

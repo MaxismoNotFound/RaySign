@@ -3,91 +3,102 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(AppModel.self) private var model
+    @State private var showsCertificate = false
+    /// A new one deals other cards.
+    @State private var seed = Int.random(in: 0 ... .max)
 
     var body: some View {
         NavigationStack {
             List {
-                Section { CertificateHero() }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                    .listRowSeparator(.hidden)
-                Section { UpdatesSummaryRow(); SourcesSummaryRow() }
-                Section("Recently signed") { RecentlySigned() }
+                DiscoverSection(seed: seed)
+                Group {
+                    Section("Updates") { NewestUpdates() }
+                    Section("Recently signed") { RecentlySigned() }
+                }
+                .blurredRows()
             }
+            .blurredScreen()
             .navigationTitle("RaySign")
+            .toolbarTitleDisplayMode(.inlineLarge)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("Library", systemImage: "books.vertical") { model.showsLibrary = true }
+                    Button { showsCertificate.toggle() } label: { CertificateButtonLabel() }
+                        .accessibilityIdentifier("certificate-button")
+                        // A popover grows out of its button by itself, and respects Reduce Motion.
+                        .popover(isPresented: $showsCertificate) {
+                            CertificateClock().presentationCompactAdaptation(.popover)
+                        }
                 }
             }
-            .refreshable { await model.sources.refreshAll() }
+            .refreshable {
+                await model.sources.refreshAll()
+                seed = .random(in: 0 ... .max)
+            }
+            .sourceDestinations()
+            .navigationDestination(for: String.self) { UpdateDetailView(id: $0) }
+            .animates(model.updates.updates.map(\.id))
+            .animates(model.library.history.map(\.record.id))
+        }
+        .zoomScope()
+    }
+}
+
+private extension CertificateSummary.Status {
+    var rayColor: Color { self == .valid ? .ray : color }
+}
+
+private struct CertificateButtonLabel: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let summary = model.primaryCertificate?.summary, status = summary?.status()
+        Label {
+            Text("Certificate, \(status?.title ?? "none imported")")
+        } icon: {
+            LightRaysIcon(value: summary?.remainingLife() ?? 0, tint: status?.rayColor ?? .ray)
         }
     }
 }
 
-/// Certificate validity and the way into signing.
-private struct CertificateHero: View {
+/// How long the certificate still lasts.
+private struct CertificateClock: View {
     @Environment(AppModel.self) private var model
-    @State private var shown = 0.0
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shownDays = 0
 
     var body: some View {
         VStack(spacing: Space.large) {
             if let record = model.primaryCertificate {
-                NavigationLink {
-                    CertificateDetailView(record: record)
-                } label: {
-                    dial(record.summary)
-                }
-                .buttonStyle(.plain)
-                .navigationLinkIndicatorVisibility(.hidden)
+                let status = record.summary.status()
+                LightRays(value: record.summary.remainingLife(), symbol: status.symbol, tint: status.rayColor)
+                facts(record, status)
             } else {
-                RayDial(value: 0) {
-                    VStack(spacing: Space.tiny) {
-                        Text("No certificate").font(.title2.weight(.semibold))
-                        Text("Import a .p12 in Settings to start signing").font(.subheadline).foregroundStyle(.secondary)
-                    }
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 220)
-                }
-            }
-            if model.certificates.records.isEmpty {
-                Button { model.tab = .settings } label: {
-                    Label("Set up certificates", systemImage: "person.badge.key").frame(maxWidth: .infinity)
-                }
-            } else {
-                Button { model.tab = .sign } label: {
-                    Label("Sign an app", systemImage: "signature").frame(maxWidth: .infinity)
-                }
+                LightRays(value: 0, symbol: "person.badge.key", tint: .ray)
+                Text("No certificate").font(.headline)
+                Button("Set up certificates") { dismiss(); model.tab = .settings }.buttonStyle(.borderedProminent)
             }
         }
-        // Part of the content, so not glass. A list would otherwise tint the icon like the button.
-        .buttonStyle(.borderedProminent)
-        .labelStyle(.titleAndIcon)
-        .controlSize(.large)
-        .frame(maxWidth: 460)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Space.medium)
+        // Narrower screens may squeeze it.
+        .frame(minWidth: 240, idealWidth: 330, maxWidth: 330)
+        .padding(Space.large)
     }
 
-    private func dial(_ summary: CertificateSummary) -> some View {
-        let status = summary.status()
-        return RayDial(value: shown, tint: status == .valid ? .ray : status.color) {
-            VStack(spacing: 2) {
-                if status == .valid || status == .expiringSoon {
-                    Text(daysLeft(summary), format: .number).font(.system(.largeTitle, design: .rounded).weight(.bold)).monospacedDigit()
-                    Text("days left").font(.subheadline).foregroundStyle(.secondary)
-                } else {
-                    Text(status.title).font(.title2.weight(.semibold))
-                }
-                Text(summary.commonName).font(.footnote).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.center)
+    private func facts(_ record: CertificateRecord, _ status: CertificateSummary.Status) -> some View {
+        VStack(spacing: 2) {
+            if status == .valid || status == .expiringSoon {
+                Text(shownDays, format: .number).font(.system(.largeTitle, design: .rounded).weight(.bold)).monospacedDigit()
+                    .contentTransition(.numericText(value: Double(shownDays)))
+                Text("days left").font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                Text(status.title).font(.title2.weight(.semibold))
             }
-            .frame(maxWidth: 200)
+            Text(record.name).font(.footnote).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.center)
         }
-        .onAppear { shown = summary.remainingLife() }
-        .onChange(of: summary) { shown = summary.remainingLife() }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Certificate \(summary.commonName), \(status.title), expires \(summary.validUntil.formatted(date: .long, time: .omitted))")
-        .accessibilityAddTraits(.isButton)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Certificate \(record.name), \(status.title), expires \(record.summary.validUntil.formatted(date: .long, time: .omitted))")
+        .accessibilityIdentifier("certificate-clock")
+        .onAppear { withAnimation(reduceMotion ? nil : .smooth(duration: 0.9)) { shownDays = daysLeft(record.summary) } }
     }
 
     private func daysLeft(_ summary: CertificateSummary) -> Int {
@@ -95,49 +106,14 @@ private struct CertificateHero: View {
     }
 }
 
-private struct UpdatesSummaryRow: View {
+private struct NewestUpdates: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let count = model.updates.updates.count
-        Button { model.tab = .updates } label: {
-            LabeledContent {
-                Text(count, format: .number).monospacedDigit()
-            } label: {
-                Label(count == 0 ? "No newer versions" : "Newer versions available", systemImage: "arrow.triangle.2.circlepath")
-            }
-        }
-        .foregroundStyle(.primary)
-    }
-}
-
-private struct SourcesSummaryRow: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let failed = model.sources.sources.filter { $0.problem != nil }.count
-        Button { model.tab = .sources } label: {
-            LabeledContent {
-                if model.sources.isRefreshing { ProgressView() } else { Text(model.sources.sources.count, format: .number).monospacedDigit() }
-            } label: {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Sources")
-                        Group {
-                            if failed > 0 {
-                                Text("Couldn't refresh: \(failed)").foregroundStyle(.red)
-                            } else if let date = model.sources.lastRefresh {
-                                Text("Refreshed \(date, format: .relative(presentation: .named))")
-                            } else {
-                                Text("None added yet")
-                            }
-                        }
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                } icon: { Image(systemName: "square.stack.3d.up") }
-            }
-        }
-        .foregroundStyle(.primary)
+        let updates = model.updates.updates
+        if updates.isEmpty { Text("No newer versions.").foregroundStyle(.secondary) }
+        ForEach(updates.prefix(3)) { UpdateRow(update: $0) }
+        if updates.count > 3 { Button("Show all \(updates.count)") { model.tab = .updates } }
     }
 }
 
@@ -151,11 +127,12 @@ private struct RecentlySigned: View {
         }
         ForEach(recent, id: \.record.id) { item in
             NavigationLink {
-                LibraryAppView(id: item.app.id)
+                LibraryAppView(id: item.app.id).zooms(from: item.record.id)
             } label: {
                 AppRow(icon: model.library.icon(for: item.app), title: item.record.signedApp?.metadata.name ?? item.app.metadata.name) {
                     Text("\(item.record.signedApp?.metadata.versionText ?? "") · \(item.record.date.formatted(.relative(presentation: .named)))")
                 }
+                .zoomSource(item.record.id)
             }
         }
     }

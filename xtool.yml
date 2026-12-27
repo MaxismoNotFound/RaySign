@@ -4,4 +4,7 @@ infoPath: App/Info.plist
 iconPath: App/Resources/Assets.xcassets/AppIcon.appiconset/icon-light.png
 resources:
   - App/Resources/Licenses
+  - App/Resources/ElleKit
   - App/Resources/PrivacyInfo.xcprivacy
+  # The other icon in Settings, Appearance; see CFBundleIcons in Info.plist.
+  - App/Resources/Assets.xcassets/AppIcon.appiconset/icon-dark.png
