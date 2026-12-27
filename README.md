@@ -17,12 +17,6 @@ It is written in Swift and SwiftUI for iOS 17 and later, and uses Liquid Glass o
 - **Lists newer versions** for apps in your library. This is information only: nothing is updated automatically.
 - **Remembers your library**, with signing history and reusable configurations, and deletes IPA files after signing if you want.
 
-## What iOS doesn't allow
-
-- RaySign can't install an app silently. iOS asks each time, and doesn't tell RaySign whether the installation succeeded.
-- RaySign can't see which apps are installed. The library goes by what iOS installed from RaySign, and you can correct it. The Updates tab compares the versions in RaySign's own library.
-- Apps downloaded from the App Store are encrypted and can't be re-signed.
-
 You need a certificate and a profile issued by Apple. Only sign apps you have the right to modify and distribute.
 
 ## Get a build
